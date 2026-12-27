@@ -335,7 +335,7 @@
     ];
 
     // ---------- 5. Multiplayer & Room Directory (MQTT Demo) ----------
-    const myId = 'p_' + Math.random().toString(36).slice(2, 8);
+    const myId = (() => { try { let id = sessionStorage.getItem('jellyPartyPlayerId'); if (!id) { id = 'p_' + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('jellyPartyPlayerId', id); } return id; } catch { return 'p_' + Math.random().toString(36).slice(2, 10); } })(); // stable per tab: refresh/reconnect reuses the same player, no duplicate ghost
     const DIR_TOPIC = 'jelly-party-v1/dir';
     const client = window.mqtt ? mqtt.connect('wss://broker.emqx.io:8084/mqtt') : null;
 
@@ -363,8 +363,13 @@
 
     function publishRoom(msg, qos = 0) {
       if (client && client.connected && roomTopic) {
-        client.publish(roomTopic, JSON.stringify({ ...msg, from: myId }), { qos });
+        client.publish(roomTopic, JSON.stringify({ ...msg, from: myId, room: currentRoom ? currentRoom.id : null }), { qos });
       }
+    }
+    function helloPayload(reply = false) {
+      return { type: 'hello', ...(reply ? { reply: true } : {}), colorIdx: me.colorIdx, joinOrder: roster.get(myId)?.joinOrder,
+        lvl: currentLevel, seed: levelSeed, rev,
+        ...(currentLevel === 1 && levelState.trust ? { trustOrder: [...levelState.trust.order] } : {}) };
     }
     function publishDir() {
       if (!client || !client.connected || !currentRoom || !isHost()) return;
@@ -398,6 +403,7 @@
           renderRoomList();
           return;
         }
+        if (topicName !== roomTopic) return; // stale messages from a previous room must not create ghost peers
         onRoomMsg(d);
       });
     }
@@ -446,7 +452,7 @@
       currentRoom = room;
       roomTopic = 'jelly-party-v1/room/' + room.id;
       history.replaceState(null, '', '#room=' + room.id);
-      roster.clear(); peers.clear();
+      roster.clear(); peers.clear(); rev = 0; levelSeed = 1; // rev is per-room; a stale rev from a previous room must not reject this room's level sync
       const usedColors = new Set();
       const pickColor = () => { for (let i = 0; i < PALETTE.length; i++) if (!usedColors.has(i)) return i; return 0; };
       const cIdx = pickColor();
@@ -455,10 +461,10 @@
       stats = { deaths: { [myId]: 0 }, firstEnter: {}, lastEnter: {} };
       consecutiveFails = 0;
       inMatch = false;
-      if (client && client.connected) client.subscribe(roomTopic, { qos: 1 }, () => publishRoom({ type: 'hello', colorIdx: me.colorIdx, joinOrder: roster.get(myId)?.joinOrder }, 1));
+      if (client && client.connected) client.subscribe(roomTopic, { qos: 1 }, () => publishRoom(helloPayload(), 1));
       loadLevel(0, true);
       buildColorPicker(true);
-      publishRoom({ type: 'hello', colorIdx: cIdx, joinOrder: roster.get(myId).joinOrder }, 1);
+      publishRoom(helloPayload(), 1);
       publishDir();
       updateRoomUI();
     }
@@ -471,7 +477,7 @@
       directory.delete(leavingId); // don't show our own room as still occupied
       if (client && client.connected && roomTopic) client.unsubscribe(roomTopic);
       currentRoom = null; roomTopic = null;
-      roster.clear(); peers.clear(); inMatch = false;
+      roster.clear(); peers.clear(); inMatch = false; rev = 0; levelSeed = 1;
       history.replaceState(null, '', location.pathname + location.search);
       loadLevel(0, true);
       document.getElementById('color-picker-bar').classList.add('hidden');
@@ -544,7 +550,7 @@
     function onlineHumanCount() {
       const ids = new Set([myId]);
       for (const [pid, info] of roster.entries()) if (!info.disconnectedAt) ids.add(pid);
-      for (const pid of peers.keys()) if (!roster.get(pid)?.disconnectedAt) ids.add(pid);
+      for (const pid of peers.keys()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) ids.add(pid);
       return Math.max(1, Math.min(6, ids.size));
     }
     function activeHumanCount() { return onlineHumanCount(); }
@@ -562,8 +568,18 @@
     };
 
     // ---------- Level 1 “信任” helpers ----------
+    function sanitizeTrustOrder(order) {
+      const humans = activeHumanCount();
+      let ids = [...new Set((order || []).map(String))].filter(id =>
+        id === myId || (id === 'ai' ? humans === 1 : (roster.has(id) && !roster.get(id).disconnectedAt)));
+      if (humans >= 2) ids = ids.filter(id => id !== 'ai'); // AI buddy must not linger once a second human is in
+      return ids.slice(0, 6);
+    }
     function trustOrderIds(existing = null) {
-      if (Array.isArray(existing) && existing.length >= 2) return existing.slice(0, 6).map(String);
+      if (Array.isArray(existing) && existing.length >= 2) {
+        const clean = sanitizeTrustOrder(existing);
+        if (clean.length >= 2) return clean;
+      }
       if (activeHumanCount() === 1) return [myId, 'ai'];
       const active = [...roster.values()]
         .filter(info => info.id === myId || !info.disconnectedAt)
@@ -593,7 +609,7 @@
     function trustActiveEntries() {
       const trust = levelState.trust;
       if (!trust) return [];
-      if (trust.order.includes('ai')) return [{ id: myId, p: me }, { id: 'ai', p: aiBuddy }];
+      if (trust.order.includes('ai') && activeHumanCount() === 1) return [{ id: myId, p: me }, { id: 'ai', p: aiBuddy }];
       return trust.order
         .filter(id => id === myId || (roster.has(id) && !roster.get(id).disconnectedAt))
         .map(id => ({ id, p: trustPlayerById(id) }))
@@ -626,7 +642,7 @@
         gatheredIdx: trust.gatheredIdx, targetIdx: trust.targetIdx,
         seerId: trust.seerId, safe: trust.safe, safeRev: trust.safeRev || 0,
         safeTimer: trust.safe ? Math.max(0, (trust.safeEndsAt - performance.now()) / 1000) : 0,
-        phase: trust.phase, order: [...trust.order], doorOpen: Boolean(levelState.door && levelState.door.open)
+        phase: trust.phase, order: sanitizeTrustOrder(trust.order), doorOpen: Boolean(levelState.door && levelState.door.open)
       };
     }
     function publishTrustState() {
@@ -644,7 +660,7 @@
         const finalPlatform = levelState.platforms[trust.crossings];
         levelState.door = { x: finalPlatform.x + finalPlatform.w - 62, y: 383, w: 54, h: 72, open: false };
       }
-      if (Array.isArray(snap.order) && snap.order.length >= 2) trust.order = snap.order.slice(0, 6).map(String);
+      if (Array.isArray(snap.order) && snap.order.length >= 2) { const clean = sanitizeTrustOrder(snap.order); if (clean.length >= 2) trust.order = clean; }
       trust.round = snap.round ?? trust.round;
       trust.gatheredIdx = snap.gatheredIdx ?? trust.gatheredIdx;
       trust.targetIdx = snap.targetIdx ?? trust.targetIdx;
@@ -722,6 +738,8 @@
           }
         }
       }
+      const cleanOrder = sanitizeTrustOrder(trust.order);
+      if (cleanOrder.length >= 2 && cleanOrder.join() !== trust.order.join()) { trust.order = cleanOrder; publishTrustState(); }
       const active = trustActiveEntries();
       if (!active.length) return;
       if (trust.phase !== 'done' && !active.some(entry => entry.id === trust.seerId)) {
@@ -758,8 +776,21 @@
       }
     }
 
+    function senderIsHost(d) {
+      const mine = roster.get(myId), theirs = roster.get(d.from);
+      if (!theirs) return false;
+      const active = [...roster.values()].filter(i => !i.disconnectedAt).sort((a, b) => a.joinOrder - b.joinOrder);
+      return active.length > 0 && active[0].id === d.from && (!mine || theirs.joinOrder <= mine.joinOrder);
+    }
+    function syncLevelFromHost(d, trustOrder = null) {
+      if (d.lvl === undefined || (d.lvl === currentLevel && d.seed === levelSeed)) return false;
+      rev = Math.max(rev, d.rev || 0);
+      loadLevel(d.lvl, true, d.seed, trustOrder || d.trustOrder || null);
+      return true;
+    }
     function onRoomMsg(d) {
-      if (!d || d.from === myId) return;
+      if (!d || d.from === myId || !currentRoom) return;
+      if (d.room && d.room !== currentRoom.id) return; // message from another room: ignore, no ghost peer
       const now = performance.now();
       if (d.type === 'leave') {
         roster.delete(d.from); peers.delete(d.from);
@@ -785,7 +816,8 @@
       p.lastSeen = now;
       if (d.colorIdx !== undefined) applyColorToPlayer(p, d.colorIdx);
       if (isNewPeer) { buildColorPicker(); updateRoomUI(); if (isHost()) publishDir(); } // count the newcomer at once, whatever their first message type
-      if (d.type === 'hello' && !d.reply) publishRoom({ type: 'hello', reply: true, colorIdx: me.colorIdx, joinOrder: roster.get(myId)?.joinOrder }, 1);
+      if (d.type === 'hello' && !d.reply) publishRoom(helloPayload(true), 1);
+      if (d.type === 'hello' && !isHost() && senderIsHost(d)) syncLevelFromHost(d); // late joiner catches up to host's level/seed
 
       if (d.type === 'color') { buildColorPicker(); updateRoomUI(); return; }
       if (d.type === 'emote') { triggerEmote(p, d.kind, d.emph, true, d.from); return; }
@@ -793,8 +825,10 @@
       if (d.type === 'trust_input' && isHost() && currentLevel === 1 && d.lvl === currentLevel && d.seed === levelSeed) {
         handleTrustSignal(d.from, d.kind); return;
       }
-      if (d.type === 'trust_cmd' && !isHost() && currentLevel === 1 && d.lvl === currentLevel && d.seed === levelSeed) {
-        applyTrustSnapshot(d.trust); return;
+      if (d.type === 'trust_cmd' && !isHost() && d.lvl === 1) {
+        if (currentLevel !== 1 || d.seed !== levelSeed) syncLevelFromHost(d, d.trust && d.trust.order);
+        if (currentLevel === 1 && d.seed === levelSeed) applyTrustSnapshot(d.trust);
+        return;
       }
       if (d.type === 'open' && levelState.door) { levelState.door.open = true; return; }
       if (d.type === 'stats' && d.stats) { stats = d.stats; return; }
@@ -807,20 +841,22 @@
         return;
       }
       if (d.type === 'level') {
-        if (d.rev > rev || (d.rev === rev && d.from === getHostId() && (d.lvl !== currentLevel || d.seed !== levelSeed))) {
-          rev = d.rev; loadLevel(d.lvl, true, d.seed, d.trustOrder || null);
-        }
+        // Host is authoritative for level/seed even if our rev counter is stale
+        // from a previous room; otherwise the guest stays in the lobby and every
+        // later position packet is dropped (frozen body, emotes still arrive).
+        if (senderIsHost(d) || d.rev > rev) { rev = Math.max(rev, d.rev || 0); loadLevel(d.lvl, true, d.seed, d.trustOrder || null); }
         return;
       }
       if (d.type === 'state') {
-        if (d.lvl !== undefined && (d.lvl !== currentLevel || d.seed !== levelSeed)) return;
+        if (d.lvl !== undefined && (d.lvl !== currentLevel || d.seed !== levelSeed) && !isHost() && senderIsHost(d)) syncLevelFromHost(d);
+        // Position always applies: dropping it on seed mismatch froze the body at spawn.
         for (const k of ['x', 'y', 'vx', 'vy', 'facing', 'crouch', 'glue', 'transform', 'ready']) {
           if (d[k] !== undefined) p[k] = d[k];
         }
         if (!isHost()) {
           if (d.spike !== undefined) levelState.spikeTimer = d.spike;
           if (d.laser !== undefined) levelState.laserTimer = d.laser;
-          if (currentLevel === 1 && d.from === getHostId() && d.trust) applyTrustSnapshot(d.trust);
+          if (currentLevel === 1 && d.seed === levelSeed && d.from === getHostId() && d.trust) applyTrustSnapshot(d.trust);
         }
       }
       if (isNewPeer) {
@@ -1220,7 +1256,7 @@
     // ---------- 10. Physics & Level Rules ----------
     function updateAI(dt) {
       if (aiBuddy.emote && (aiBuddy.emote.timer -= dt) <= 0) aiBuddy.emote = null;
-      if (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai')) {
+      if (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai') && activeHumanCount() === 1) {
         const trust = levelState.trust;
         if (aiBuddy.bubbleTimer > 0) { aiBuddy.bubbleTimer -= dt; return; }
         const gathered = levelState.platforms[trust.gatheredIdx];
@@ -1375,12 +1411,14 @@
           roster.delete(pid); peers.delete(pid); buildColorPicker(); updateRoomUI(); updateHUD();
           if (isHost()) publishDir();
         } else if (pid !== myId && !info.disconnectedAt && now - info.lastSeen > 5000) {
-          info.disconnectedAt = now; buildColorPicker(); updateRoomUI(); updateHUD();
+          info.disconnectedAt = now; peers.delete(pid); // slot stays reserved in roster, body leaves the screen at once
+          buildColorPicker(); updateRoomUI(); updateHUD();
           if (isHost()) publishDir();
         }
       }
 
-      for (const peer of peers.values()) {
+      for (const [pid, peer] of peers.entries()) {
+        if (!roster.has(pid) || roster.get(pid).disconnectedAt) { peers.delete(pid); continue; } // no ghost bodies
         if (peer.emote && (peer.emote.timer -= dt) <= 0) peer.emote = null; // remote bubbles expire too
       }
       if (currentRoom) {
@@ -1619,8 +1657,8 @@
       }
 
       // Players
-      if ((currentLevel === 0 && activeHumanCount() === 1) || (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai'))) drawPlayer(aiBuddy);
-      for (const p of peers.values()) drawPlayer(p);
+      if (activeHumanCount() === 1 && (currentLevel === 0 || (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai')))) drawPlayer(aiBuddy);
+      for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawPlayer(p);
       drawPlayer(me);
 
       // Fog: Level 1 seer sees clearly; blind players see only their head/vicinity
@@ -1683,7 +1721,7 @@
         fogGrad.addColorStop(0, 'rgba(255,253,249,0)');
         fogGrad.addColorStop(1, 'rgba(255,253,249,0.72)');
         ctx.fillStyle = fogGrad; ctx.fillRect(0, 0, VW, VH);
-        for (const p of peers.values()) drawEmoteBubble(p, p.x + p.w * 0.5, p.y - 34);
+        for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawEmoteBubble(p, p.x + p.w * 0.5, p.y - 34);
       }
 
       for (const pt of particles) { ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fillStyle = pt.color; ctx.fill(); }
