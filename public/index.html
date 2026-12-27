@@ -1,0 +1,1616 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>果冻派对 / Jelly Party</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden;
+      background: #F6F1E7; font-family: 'Fredoka', system-ui, -apple-system, sans-serif;
+      overscroll-behavior: none; touch-action: none;
+    }
+    .pill-shadow { box-shadow: 0 3px 0 rgba(63,58,52,0.12); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; touch-action: pan-x; }
+    .touch-btn {
+      background: rgba(255,255,255,0.88);
+      border: 2.5px solid #3F3A34;
+      box-shadow: 0 4px 0 rgba(63,58,52,0.22);
+      touch-action: none;
+    }
+    .touch-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(63,58,52,0.22); }
+    .lvl-pill.disabled-lvl { opacity: 0.4; pointer-events: none; }
+    @media (hover: hover) and (pointer: fine) and (min-width: 900px) {
+      #touch-controls { display: none !important; }
+    }
+    @media (max-width: 899px), (pointer: coarse) {
+      #desktop-bar { display: none !important; }
+    }
+  </style>
+</head>
+<body class="flex flex-col">
+
+  <!-- Top HUD -->
+  <header class="w-full px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 z-20 shrink-0"
+          style="padding-top: max(0.5rem, env(safe-area-inset-top));">
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+      <div class="bg-white/90 border-2 border-[#E7E1D6] rounded-full px-3 py-1 flex items-center gap-1.5 pill-shadow shrink-0">
+        <span id="ui-title" class="text-xs sm:text-sm font-bold text-[#3F3A34]">果冻派对 · Jelly Party</span>
+        <span id="ui-level" class="text-[11px] sm:text-xs font-bold bg-[#FF8A7A] text-white px-2 py-0.5 rounded-full">0</span>
+      </div>
+
+      <!-- Room / Lobby Button -->
+      <button id="btn-room" class="flex items-center gap-1.5 bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-[#4A453E] transition pill-shadow shrink-0" title="大厅 / 分享">
+        <span id="ui-dot" class="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0"></span>
+        <span id="ui-room-text" class="hidden sm:inline">大厅</span>
+        <span id="ui-demo-tag" class="hidden xl:inline text-[10px] text-[#8C8377] font-semibold">MQTT演示</span>
+      </button>
+
+      <button id="btn-share" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#4A453E] pill-shadow shrink-0">
+        <span id="ui-share">分享</span>
+      </button>
+    </div>
+
+    <!-- Right Controls -->
+    <div class="flex items-center gap-1 sm:gap-2 min-w-0">
+      <!-- Level Jump Pills (0 - 11, disabled during active match) -->
+      <div id="lvl-bar" class="flex items-center bg-white/75 border-2 border-[#E7E1D6] rounded-full p-0.5 gap-0.5 pill-shadow overflow-x-auto no-scrollbar min-w-0 max-w-[92px] sm:max-w-[170px] lg:max-w-none">
+        <button data-goto="0" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">0</button>
+        <button data-goto="1" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">1</button>
+        <button data-goto="2" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">2</button>
+        <button data-goto="3" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">3</button>
+        <button data-goto="4" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">4</button>
+        <button data-goto="5" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">5</button>
+        <button data-goto="6" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">6</button>
+        <button data-goto="7" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">7</button>
+        <button data-goto="8" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">8</button>
+        <button data-goto="9" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">9</button>
+        <button data-goto="10" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">10</button>
+        <button data-goto="11" class="lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0">11</button>
+      </div>
+
+      <button id="btn-lang" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#4A453E] pill-shadow shrink-0">中/EN</button>
+      <button id="btn-mute" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full w-8 h-8 flex items-center justify-center text-sm pill-shadow shrink-0" title="Mute">🔊</button>
+      <button id="btn-reset" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#4A453E] pill-shadow shrink-0">
+        <span id="ui-reset">重开</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Stage -->
+  <main class="flex-1 w-full flex items-center justify-center relative px-2 sm:px-4 pb-2 min-h-0">
+    <div id="stage-wrap" class="relative w-full h-full flex items-center justify-center">
+      <canvas id="gameCanvas" class="rounded-3xl border-[3px] border-[#E7E1D6] bg-[#FFFDF9] shadow-lg max-w-full max-h-full"></canvas>
+
+      <!-- Room List Overlay -->
+      <div id="room-list-overlay" class="absolute inset-0 bg-[#F6F1E7]/92 backdrop-blur-sm rounded-3xl flex items-center justify-center p-3 sm:p-6 z-20">
+        <div class="w-full max-w-3xl bg-[#FFFDF9] border-[3px] border-[#E7E1D6] rounded-3xl p-4 sm:p-6 shadow-xl flex flex-col max-h-full">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h1 class="text-xl sm:text-2xl font-bold text-[#3F3A34]">果冻派对 · Jelly Party</h1>
+              <p class="text-[11px] sm:text-xs text-[#7B7267]">纯前端 MQTT 演示级联机（非强安全密码） · 单局上限 6 人 · 断线 30s 占坑</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btn-open-create" class="bg-[#FF8A7A] hover:bg-[#F57463] text-white font-bold px-4 py-2 rounded-full border-2 border-[#E06150] shadow-[0_3px_0_#E06150] text-xs sm:text-sm">
+                + 新建房间
+              </button>
+              <button id="btn-quick-solo" class="bg-white hover:bg-[#F6F1E7] text-[#3F3A34] font-bold px-3.5 py-2 rounded-full border-2 border-[#E7E1D6] text-xs sm:text-sm">
+                单人试玩
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-12 text-[11px] sm:text-xs font-bold text-[#7B7267] px-3 py-1.5 border-b-2 border-[#EFE9DF]">
+            <div class="col-span-5">房间名称</div>
+            <div class="col-span-2 text-center">人数</div>
+            <div class="col-span-2 text-center">密码</div>
+            <div class="col-span-3 text-right">操作</div>
+          </div>
+
+          <div id="room-list-body" class="flex-1 overflow-y-auto divide-y divide-[#EFE9DF] my-1 min-h-[160px] max-h-[300px]">
+            <div class="py-10 text-center text-xs text-[#8C8377]">正在同步房间目录… 也可直接点「新建房间」</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create Room Modal -->
+      <div id="create-room-modal" class="hidden absolute inset-0 bg-[#3F3A34]/40 backdrop-blur-xs rounded-3xl flex items-center justify-center p-4 z-30">
+        <div class="bg-[#FFFDF9] border-[3px] border-[#E7E1D6] rounded-3xl p-6 w-full max-w-md shadow-2xl">
+          <h3 class="text-lg font-bold text-[#3F3A34] mb-4">新建房间</h3>
+          <div class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs font-bold text-[#6E665B] mb-1">房间名称</label>
+              <input id="inp-room-name" type="text" maxlength="20" placeholder="例如：今晚开黑局" class="w-full px-3.5 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white text-[#3F3A34] focus:outline-none focus:border-[#FF8A7A]" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-[#6E665B] mb-1">人数上限 (2–6)</label>
+                <select id="sel-room-max" class="w-full px-3 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white text-[#3F3A34]">
+                  <option value="2">2 人</option>
+                  <option value="3">3 人</option>
+                  <option value="4" selected>4 人</option>
+                  <option value="5">5 人</option>
+                  <option value="6">6 人</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-[#6E665B] mb-1">4 位数字密码 (可选)</label>
+                <input id="inp-room-pwd" type="text" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="如 1234" class="w-full px-3.5 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white text-[#3F3A34] focus:outline-none focus:border-[#FF8A7A]" />
+              </div>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 mt-5">
+            <button id="btn-cancel-create" class="px-4 py-2 rounded-full border-2 border-[#E7E1D6] text-xs font-bold text-[#6E665B] bg-white">取消</button>
+            <button id="btn-confirm-create" class="px-5 py-2 rounded-full border-2 border-[#E06150] bg-[#FF8A7A] text-white text-xs font-bold shadow-[0_3px_0_#E06150]">创建并进入</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Password Modal -->
+      <div id="pwd-modal" class="hidden absolute inset-0 bg-[#3F3A34]/40 backdrop-blur-xs rounded-3xl flex items-center justify-center p-4 z-30">
+        <div class="bg-[#FFFDF9] border-[3px] border-[#E7E1D6] rounded-3xl p-6 w-full max-w-xs shadow-2xl text-center">
+          <h3 class="text-base font-bold text-[#3F3A34] mb-2">输入 4 位房间密码</h3>
+          <input id="inp-join-pwd" type="text" inputmode="numeric" maxlength="4" placeholder="••••" class="w-full text-center tracking-[0.4em] text-lg font-bold px-3 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white mb-3" />
+          <div class="flex justify-center gap-2">
+            <button id="btn-pwd-cancel" class="px-4 py-1.5 rounded-full border-2 border-[#E7E1D6] text-xs font-bold text-[#6E665B]">取消</button>
+            <button id="btn-pwd-ok" class="px-5 py-1.5 rounded-full border-2 border-[#E06150] bg-[#FF8A7A] text-white text-xs font-bold">进入</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Color Picker Strip (Room Floor 1) -->
+      <div id="color-picker-bar" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 bg-white/95 border-2 border-[#E7E1D6] rounded-full px-3 py-1.5 flex items-center gap-2 shadow-md z-10">
+        <span class="text-[11px] font-bold text-[#6E665B] pr-1">选色</span>
+        <div id="color-swatches" class="flex items-center gap-1.5"></div>
+      </div>
+
+      <!-- Toast -->
+      <div id="toast" class="hidden absolute top-4 left-1/2 -translate-x-1/2 bg-[#3F3A34] text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg z-40">
+        链接已复制
+      </div>
+
+      <!-- Victory / Settlement Overlay (transparent over lobby background) -->
+      <div id="victory-overlay" class="hidden absolute inset-0 bg-[#FFFDF9]/55 backdrop-blur-[2px] flex items-center justify-center z-30 p-4">
+        <div class="bg-white/95 border-[3px] border-[#E7E1D6] rounded-3xl px-6 py-6 text-center shadow-2xl max-w-lg w-full">
+          <div class="text-4xl mb-1">🎉</div>
+          <h2 id="vic-title" class="text-2xl font-bold text-[#3F3A34]">默契满分 · 全关结算</h2>
+          <p id="vic-sub" class="text-xs text-[#7B7267] mb-3">1–11 关已通关 · 已返回大厅 1 楼</p>
+          <div id="stats-table" class="text-left text-xs bg-[#FAF7F2] border-2 border-[#EFE9DF] rounded-2xl p-3 max-h-48 overflow-y-auto mb-4 space-y-1.5"></div>
+          <button id="btn-play-again" class="bg-[#FF8A7A] hover:bg-[#F57463] text-white font-bold px-7 py-2.5 rounded-full border-[3px] border-[#E06150] shadow-[0_4px_0_#E06150] active:translate-y-1 active:shadow-none transition">
+            留在 1 楼继续
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile / Touch Floating Controls -->
+    <div id="touch-controls" class="fixed inset-x-0 bottom-0 px-4 pb-3 flex items-end justify-end pointer-events-none z-20"
+         style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom));">
+      <div class="flex flex-col items-end gap-2 pointer-events-auto">
+        <div class="flex items-center gap-2">
+          <button data-emote="1" class="touch-btn w-11 h-11 rounded-full flex items-center justify-center text-lg font-bold text-[#22C55E]">✓</button>
+          <button data-emote="2" class="touch-btn w-11 h-11 rounded-full flex items-center justify-center text-lg font-bold text-[#EF4444]">✕</button>
+          <button data-emote="3" class="touch-btn w-11 h-11 rounded-full flex items-center justify-center text-lg font-bold text-[#F59E0B]">?</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Desktop Compact Bottom Key Bar -->
+  <footer id="desktop-bar" class="w-full px-4 py-2 flex items-center justify-center gap-4 text-xs font-bold text-[#6E665B] shrink-0">
+    <div class="flex items-center gap-1.5 bg-white/80 border-2 border-[#E7E1D6] rounded-full px-3 py-1 pill-shadow">
+      <kbd class="bg-[#EFE9DF] px-1.5 py-0.5 rounded">W</kbd>
+      <kbd class="bg-[#EFE9DF] px-1.5 py-0.5 rounded">A</kbd>
+      <kbd class="bg-[#EFE9DF] px-1.5 py-0.5 rounded">S</kbd>
+      <kbd class="bg-[#EFE9DF] px-1.5 py-0.5 rounded">D</kbd>
+      <span id="ui-move">移动/下蹲/黏合</span>
+    </div>
+    <div class="flex items-center gap-1.5 bg-white/80 border-2 border-[#E7E1D6] rounded-full px-3 py-1 pill-shadow">
+      <kbd class="bg-[#EFE9DF] px-2 py-0.5 rounded">Space</kbd>
+      <span id="ui-jump">跳跃/格挡/弹泡</span>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button data-emote="1" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-3 py-1 text-[#22C55E] pill-shadow transition active:translate-y-0.5">1 ✓</button>
+      <button data-emote="2" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-3 py-1 text-[#EF4444] pill-shadow transition active:translate-y-0.5">2 ✕</button>
+      <button data-emote="3" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-3 py-1 text-[#F59E0B] pill-shadow transition active:translate-y-0.5">3 ?</button>
+    </div>
+  </footer>
+
+  <script>
+    // ---------- 1. Localization ----------
+    const I18N = {
+      zh: { title: '果冻派对 · Jelly Party', reset: '重开', share: '分享', move: '移动/下蹲/黏合', jump: '跳跃/格挡/弹泡', copied: '链接已复制', vicTitle: '默契满分 · 全关结算', vicSub: '1–11 关已通关 · 已返回大厅 1 楼', playAgain: '留在 1 楼继续' },
+      en: { title: 'Jelly Party · 果冻派对', reset: 'Reset', share: 'Share', move: 'Move/Crouch/Glue', jump: 'Jump/Block/Bounce', copied: 'Link copied', vicTitle: 'Perfect Sync · Final Stats', vicSub: 'Stages 1–11 Cleared · Returned to Lobby F1', playAgain: 'Stay on F1' }
+    };
+    let lang = 'zh';
+    const t = () => I18N[lang];
+
+    // ---------- 2. Canvas Setup ----------
+    const VW = 1000, VH = 562.5;
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const stageWrap = document.getElementById('stage-wrap');
+
+    function resizeCanvas() {
+      const rect = stageWrap.getBoundingClientRect();
+      const scale = Math.min(rect.width / VW, rect.height / VH);
+      const cssW = Math.max(240, Math.floor(VW * scale));
+      const cssH = Math.max(135, Math.floor(VH * scale));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.style.width = cssW + 'px';
+      canvas.style.height = cssH + 'px';
+      canvas.width = Math.floor(cssW * dpr);
+      canvas.height = Math.floor(cssH * dpr);
+      ctx.setTransform(canvas.width / VW, 0, 0, canvas.height / VH, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+
+    // ---------- 3. Audio ----------
+    let audioCtx = null, muted = false;
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    }
+    function beep(freq, dur, type = 'sine', vol = 0.08, endFreq = null) {
+      if (muted || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      osc.type = type; osc.frequency.setValueAtTime(freq, now);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+      gain.gain.setValueAtTime(vol, now); gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(now); osc.stop(now + dur);
+    }
+    const Sound = {
+      jump: () => beep(320, 0.12, 'triangle', 0.08, 520),
+      land: () => beep(140, 0.07, 'sine', 0.05, 80),
+      click: () => beep(640, 0.08, 'triangle', 0.09, 880),
+      fail: () => beep(220, 0.22, 'sawtooth', 0.06, 110),
+      doorOpen: () => { beep(523, 0.12, 'triangle', 0.08); setTimeout(() => beep(659, 0.14, 'triangle', 0.08), 80); setTimeout(() => beep(784, 0.22, 'triangle', 0.09), 160); },
+      emote1: () => beep(880, 0.14, 'sine', 0.08, 1175),
+      emote2: () => beep(195, 0.18, 'square', 0.045, 130),
+      emote3: () => beep(460, 0.16, 'triangle', 0.08, 720)
+    };
+
+    // ---------- 4. Colors (6 Unique Jelly Colors, No Hats) ----------
+    const PALETTE = [
+      { id: 'coral',  name: '珊瑚红', fill: '#FF8A7A', border: '#C95446' },
+      { id: 'sky',    name: '晴空蓝', fill: '#6EC5FF', border: '#3A89C9' },
+      { id: 'mint',   name: '薄荷绿', fill: '#4ADE80', border: '#15803D' },
+      { id: 'sun',    name: '柠檬黄', fill: '#FACC15', border: '#B45309' },
+      { id: 'grape',  name: '葡萄紫', fill: '#C084FC', border: '#7E22CE' },
+      { id: 'peach',  name: '蜜桃橙', fill: '#FB923C', border: '#C2410C' }
+    ];
+
+    // ---------- 5. Multiplayer & Room Directory (MQTT Demo) ----------
+    const myId = 'p_' + Math.random().toString(36).slice(2, 8);
+    const DIR_TOPIC = 'jelly-party-v1/dir';
+    const client = window.mqtt ? mqtt.connect('wss://broker.emqx.io:8084/mqtt') : null;
+
+    let currentRoom = null; // { id, name, maxPlayers, pwd, hostId, joinOrder }
+    let roomTopic = null;
+    let directory = new Map(); // roomId -> meta
+    let roster = new Map(); // playerId -> { id, colorIdx, lastSeen, disconnectedAt, joinOrder, ready }
+    let pendingJoinRoom = null;
+    let inMatch = false; // true when levels 1..11
+    let currentLevel = 0; // 0 = Room Lobby (F1 + Floating F2), 1..10 = Stages, 11 = BOSS
+    let levelSeed = 1, rev = 0;
+    let consecutiveFails = 0;
+    let stats = { deaths: {}, firstEnter: {}, lastEnter: {} };
+    let lobbyCountdown = 0;
+
+    function getHostId() {
+      const active = [...roster.values()].filter(p => !p.disconnectedAt || (performance.now() - p.disconnectedAt) < 30000);
+      if (!active.length) return myId;
+      active.sort((a, b) => a.joinOrder - b.joinOrder);
+      return active[0].id;
+    }
+    const isHost = () => !currentRoom || getHostId() === myId;
+
+    function publishRoom(msg, qos = 0) {
+      if (client && client.connected && roomTopic) {
+        client.publish(roomTopic, JSON.stringify({ ...msg, from: myId }), { qos });
+      }
+    }
+    function publishDir() {
+      if (!client || !client.connected || !currentRoom || !isHost()) return;
+      const aliveCount = [...roster.values()].filter(p => !p.disconnectedAt || (performance.now() - p.disconnectedAt) < 30000).length;
+      const payload = {
+        id: currentRoom.id, name: currentRoom.name, maxPlayers: currentRoom.maxPlayers,
+        hasPwd: Boolean(currentRoom.pwd), pwd: currentRoom.pwd || '',
+        players: Math.min(currentRoom.maxPlayers, aliveCount),
+        inMatch, hostId: getHostId(), ts: Date.now()
+      };
+      client.publish(DIR_TOPIC + '/' + currentRoom.id, JSON.stringify(payload), { retain: true, qos: 0 });
+    }
+
+    if (client) {
+      client.on('connect', () => {
+        client.subscribe(DIR_TOPIC + '/+', { qos: 0 });
+        const hashRoom = (location.hash.match(/room=([a-zA-Z0-9_-]+)/) || [])[1];
+        if (hashRoom) {
+          document.getElementById('room-list-overlay').classList.add('hidden');
+          enterRoom({ id: hashRoom, name: '房间 ' + hashRoom.slice(0, 5), maxPlayers: 6, pwd: '', joinOrder: Date.now() });
+        }
+      });
+      client.on('message', (topicName, payload) => {
+        let d; try { d = JSON.parse(payload); } catch { return; }
+        if (topicName.startsWith(DIR_TOPIC + '/')) {
+          if (Date.now() - (d.ts || 0) < 45000) directory.set(d.id, d);
+          renderRoomList();
+          return;
+        }
+        onRoomMsg(d);
+      });
+    }
+
+    function renderRoomList() {
+      const el = document.getElementById('room-list-body');
+      const rooms = [...directory.values()].filter(r => Date.now() - r.ts < 35000);
+      if (!rooms.length) {
+        el.innerHTML = '<div class="py-10 text-center text-xs text-[#8C8377]">暂无在线房间，点击右上角「新建房间」或「单人试玩」</div>';
+        return;
+      }
+      el.innerHTML = rooms.map(r => `
+        <div class="grid grid-cols-12 items-center px-3 py-2.5 text-xs sm:text-sm hover:bg-[#FAF7F2] rounded-xl">
+          <div class="col-span-5 font-bold text-[#3F3A34] truncate">${esc(r.name)}</div>
+          <div class="col-span-2 text-center font-bold text-[#6E665B]">${r.players}/${r.maxPlayers}</div>
+          <div class="col-span-2 text-center text-xs">${r.hasPwd ? '🔒 4位' : '公开'}</div>
+          <div class="col-span-3 text-right">
+            <button data-join="${r.id}" ${r.inMatch || r.players >= r.maxPlayers ? 'disabled' : ''}
+              class="px-3 py-1 rounded-full text-xs font-bold ${r.inMatch || r.players >= r.maxPlayers ? 'bg-[#E7E1D6] text-[#8C8377]' : 'bg-[#FF8A7A] text-white hover:bg-[#F57463]'}">
+              ${r.inMatch ? '游戏中' : (r.players >= r.maxPlayers ? '已满' : '加入')}
+            </button>
+          </div>
+        </div>
+      `).join('');
+      el.querySelectorAll('[data-join]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const r = directory.get(btn.dataset.join);
+          if (!r) return;
+          if (r.hasPwd) {
+            pendingJoinRoom = r;
+            document.getElementById('inp-join-pwd').value = '';
+            document.getElementById('pwd-modal').classList.remove('hidden');
+          } else {
+            document.getElementById('room-list-overlay').classList.add('hidden');
+            enterRoom({ id: r.id, name: r.name, maxPlayers: r.maxPlayers, pwd: '', joinOrder: Date.now() });
+          }
+        });
+      });
+    }
+
+    function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+
+    function enterRoom(room) {
+      currentRoom = room;
+      roomTopic = 'jelly-party-v1/room/' + room.id;
+      history.replaceState(null, '', '#room=' + room.id);
+      roster.clear();
+      const usedColors = new Set();
+      const pickColor = () => { for (let i = 0; i < PALETTE.length; i++) if (!usedColors.has(i)) return i; return 0; };
+      const cIdx = pickColor();
+      roster.set(myId, { id: myId, colorIdx: cIdx, lastSeen: performance.now(), disconnectedAt: null, joinOrder: room.joinOrder || Date.now(), ready: false });
+      applyColorToPlayer(me, cIdx);
+      stats = { deaths: { [myId]: 0 }, firstEnter: {}, lastEnter: {} };
+      consecutiveFails = 0;
+      inMatch = false;
+      if (client && client.connected) client.subscribe(roomTopic, { qos: 1 });
+      loadLevel(0, true);
+      buildColorPicker();
+      publishRoom({ type: 'hello', colorIdx: cIdx, joinOrder: roster.get(myId).joinOrder }, 1);
+      publishDir();
+      updateRoomUI();
+    }
+
+    function applyColorToPlayer(p, cIdx) {
+      const col = PALETTE[cIdx % PALETTE.length];
+      p.colorIdx = cIdx % PALETTE.length;
+      p.color = col.fill;
+      p.borderColor = col.border;
+    }
+
+    function buildColorPicker() {
+      const wrap = document.getElementById('color-swatches');
+      const takenByOthers = new Set();
+      for (const [pid, info] of roster.entries()) {
+        if (pid !== myId && (!info.disconnectedAt || performance.now() - info.disconnectedAt < 30000)) {
+          takenByOthers.add(info.colorIdx);
+        }
+      }
+      wrap.innerHTML = PALETTE.map((col, idx) => {
+        const taken = takenByOthers.has(idx);
+        const active = me.colorIdx === idx;
+        return `<button data-cidx="${idx}" ${taken ? 'disabled' : ''} title="${col.name}"
+          class="w-6 h-6 rounded-full border-2 ${active ? 'border-[#3F3A34] scale-110' : 'border-white'} ${taken ? 'opacity-25 cursor-not-allowed' : ''}"
+          style="background:${col.fill}"></button>`;
+      }).join('');
+      wrap.querySelectorAll('[data-cidx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.cidx);
+          applyColorToPlayer(me, idx);
+          if (roster.has(myId)) roster.get(myId).colorIdx = idx;
+          publishRoom({ type: 'color', colorIdx: idx }, 1);
+          buildColorPicker();
+        });
+      });
+    }
+
+    // ---------- 6. Players & Remote Peers ----------
+    function createPlayer(isMe, colorIdx = 0) {
+      const col = PALETTE[colorIdx % PALETTE.length];
+      return {
+        isMe, x: 180, y: 390, w: 38, h: 42,
+        vx: 0, vy: 0, facing: 1, onGround: false, crouch: false, glue: false,
+        transform: 'none', // none | tall | flat | glue | stretch | tri | circle | hex | trap | cyl | star
+        colorIdx, color: col.fill, borderColor: col.border,
+        squashX: 1, squashY: 1, blinkTimer: 1.8,
+        safeX: 180, safeY: 390, bubbleTimer: 0, ready: false,
+        emote: null, lastEmoteTime: 0, lastEmoteKind: 0, lastSeen: performance.now()
+      };
+    }
+    const me = createPlayer(true, 0);
+    const aiBuddy = createPlayer(false, 1);
+    const peers = new Map(); // pid -> player
+
+    let particles = [], pulseRings = [];
+    function spawnDust(x, y, count = 6, color = '#D7CFC0') {
+      for (let i = 0; i < count; i++) {
+        particles.push({ x, y, vx: (Math.random() - 0.5) * 140, vy: -Math.random() * 110 - 20, r: 3 + Math.random() * 4, life: 0.45 + Math.random() * 0.25, maxLife: 0.7, color });
+      }
+    }
+
+    function activeHumanCount() {
+      const now = performance.now();
+      let n = 0;
+      for (const [pid, info] of roster.entries()) {
+        if (pid === myId || (!info.disconnectedAt || now - info.disconnectedAt < 30000)) n++;
+      }
+      return Math.max(1, Math.min(6, n));
+    }
+    const effectivePlayerCount = () => {
+      const humans = activeHumanCount();
+      return ((currentLevel === 0 || currentLevel === 1) && humans === 1) ? 2 : humans; // Solo lobby/Level 1 has 1 AI buddy
+    };
+
+    // ---------- Level 1 “信任” helpers ----------
+    function trustOrderIds(existing = null) {
+      if (Array.isArray(existing) && existing.length >= 2) return existing.slice(0, 6).map(String);
+      if (activeHumanCount() === 1) return [myId, 'ai'];
+      const active = [...roster.values()]
+        .filter(info => info.id === myId || !info.disconnectedAt)
+        .sort((a, b) => (a.joinOrder - b.joinOrder) || String(a.id).localeCompare(String(b.id)))
+        .map(info => info.id);
+      return (active.length >= 2 ? active : [myId, 'ai']).slice(0, 6);
+    }
+    function buildTrustPlatforms(crossings) {
+      const gap = 26, margin = 40;
+      const w = (VW - margin * 2 - gap * crossings) / (crossings + 1);
+      const colors = ['#EAE3D7', '#FDE68A', '#BFDBFE', '#BBF7D0', '#FBCFE8', '#DDD6FE', '#FED7AA'];
+      return Array.from({ length: crossings + 1 }, (_, i) => ({
+        x: margin + i * (w + gap), y: 455, w, h: 24,
+        color: colors[i % colors.length], trustIdx: i
+      }));
+    }
+    function trustSlotX(platform, idx, count) {
+      const spread = count <= 1 ? 0 : Math.min(34, Math.max(0, (platform.w - 52) / (count - 1)));
+      const start = platform.x + platform.w / 2 - spread * (count - 1) / 2;
+      return Math.max(platform.x + 6, Math.min(platform.x + platform.w - 44, start + idx * spread - 19));
+    }
+    function trustPlayerById(id) {
+      if (id === myId) return me;
+      if (id === 'ai') return aiBuddy;
+      return peers.get(id) || null;
+    }
+    function trustActiveEntries() {
+      const trust = levelState.trust;
+      if (!trust) return [];
+      if (trust.order.includes('ai')) return [{ id: myId, p: me }, { id: 'ai', p: aiBuddy }];
+      return trust.order
+        .filter(id => id === myId || (roster.has(id) && !roster.get(id).disconnectedAt))
+        .map(id => ({ id, p: trustPlayerById(id) }))
+        .filter(entry => entry.p);
+    }
+    function platformStanding(p, platform) {
+      return Boolean(p && platform &&
+        p.x + p.w > platform.x + 4 && p.x < platform.x + platform.w - 4 &&
+        p.y + p.h >= platform.y - 5 && p.y + p.h <= platform.y + 18 &&
+        Math.abs(p.vy || 0) < 95);
+    }
+    function resetTrustRespawns() {
+      const trust = levelState.trust;
+      if (!trust) return;
+      const platform = levelState.platforms[trust.gatheredIdx];
+      const myIdx = Math.max(0, trust.order.indexOf(myId));
+      me.safeX = trustSlotX(platform, myIdx, trust.order.length);
+      me.safeY = platform.y - me.h;
+      if (trust.order.includes('ai')) {
+        const aiIdx = Math.max(0, trust.order.indexOf('ai'));
+        aiBuddy.safeX = trustSlotX(platform, aiIdx, trust.order.length);
+        aiBuddy.safeY = platform.y - aiBuddy.h;
+      }
+    }
+    function trustSnapshot() {
+      const trust = levelState.trust;
+      if (!trust) return null;
+      return {
+        crossings: trust.crossings, round: trust.round,
+        gatheredIdx: trust.gatheredIdx, targetIdx: trust.targetIdx,
+        seerId: trust.seerId, safe: trust.safe, safeTimer: Math.max(0, trust.safeTimer),
+        phase: trust.phase, order: [...trust.order], doorOpen: Boolean(levelState.door && levelState.door.open)
+      };
+    }
+    function publishTrustState() {
+      if (currentLevel !== 1 || !levelState.trust || !isHost()) return;
+      publishRoom({ type: 'trust_cmd', trust: trustSnapshot(), lvl: currentLevel, seed: levelSeed, rev }, 1);
+    }
+    function applyTrustSnapshot(snap) {
+      if (currentLevel !== 1 || !levelState.trust || !snap) return;
+      const trust = levelState.trust;
+      const beforeGathered = trust.gatheredIdx;
+      const beforeTarget = trust.targetIdx;
+      if (snap.crossings && snap.crossings !== trust.crossings) {
+        trust.crossings = snap.crossings;
+        levelState.platforms = buildTrustPlatforms(trust.crossings);
+        const finalPlatform = levelState.platforms[trust.crossings];
+        levelState.door = { x: finalPlatform.x + finalPlatform.w - 62, y: 383, w: 54, h: 72, open: false };
+      }
+      if (Array.isArray(snap.order) && snap.order.length >= 2) trust.order = snap.order.slice(0, 6).map(String);
+      trust.round = snap.round ?? trust.round;
+      trust.gatheredIdx = snap.gatheredIdx ?? trust.gatheredIdx;
+      trust.targetIdx = snap.targetIdx ?? trust.targetIdx;
+      trust.seerId = snap.seerId || trust.seerId;
+      trust.safe = Boolean(snap.safe);
+      trust.safeTimer = Math.max(0, Number(snap.safeTimer) || 0);
+      trust.phase = snap.phase || trust.phase;
+      if (levelState.door) levelState.door.open = Boolean(snap.doorOpen || trust.phase === 'done');
+      if (beforeGathered !== trust.gatheredIdx || beforeTarget !== trust.targetIdx) {
+        trust.meLatchedTargetIdx = -1;
+        trust.aiLatchedTargetIdx = -1;
+        resetTrustRespawns();
+      }
+    }
+    function handleTrustSignal(pid, kind) {
+      if (currentLevel !== 1 || !levelState.trust || !isHost()) return;
+      const trust = levelState.trust;
+      if (trust.phase === 'done' || pid !== trust.seerId) return;
+      if (kind === 1) {
+        const seer = trustPlayerById(pid);
+        const target = levelState.platforms[trust.targetIdx];
+        if (!platformStanding(seer, target)) {
+          // A remote seer's signal can arrive before their latest position state.
+          trust.pendingSignal = { pid, kind, expiresAt: performance.now() + 1200 };
+          return;
+        }
+        trust.pendingSignal = null;
+        trust.safe = true;
+        trust.safeTimer = 8;
+        trust.phase = 'blind-cross';
+        publishTrustState();
+      } else if (kind === 2) {
+        trust.safe = false;
+        trust.safeTimer = 0;
+        trust.phase = 'seer-cross';
+        publishTrustState();
+      }
+      // kind 3 (?) means wait/unsure: deliberately no safety change.
+    }
+    function updateTrust(dt) {
+      if (currentLevel !== 1 || !levelState.trust) return;
+      const trust = levelState.trust;
+      if (!isHost()) {
+        if (trust.safe) {
+          trust.safeTimer = Math.max(0, trust.safeTimer - dt);
+          if (trust.safeTimer <= 0) trust.safe = false;
+        }
+        return;
+      }
+      if (trust.safe) {
+        trust.safeTimer = Math.max(0, trust.safeTimer - dt);
+        if (trust.safeTimer <= 0) {
+          trust.safe = false;
+          if (trust.phase !== 'done') trust.phase = 'seer-cross';
+          publishTrustState();
+        }
+      }
+      if (trust.pendingSignal) {
+        if (performance.now() > trust.pendingSignal.expiresAt || trust.pendingSignal.pid !== trust.seerId) trust.pendingSignal = null;
+        else {
+          const pending = trust.pendingSignal;
+          const seer = trustPlayerById(pending.pid);
+          if (platformStanding(seer, levelState.platforms[trust.targetIdx])) {
+            trust.pendingSignal = null;
+            handleTrustSignal(pending.pid, pending.kind);
+          }
+        }
+      }
+      const active = trustActiveEntries();
+      if (!active.length) return;
+      if (trust.phase !== 'done' && !active.some(entry => entry.id === trust.seerId)) {
+        const start = Math.max(0, trust.order.indexOf(trust.seerId));
+        for (let i = 1; i <= trust.order.length; i++) {
+          const candidate = trust.order[(start + i) % trust.order.length];
+          if (active.some(entry => entry.id === candidate)) { trust.seerId = candidate; break; }
+        }
+        trust.safe = false; trust.safeTimer = 0; trust.phase = 'seer-cross';
+        publishTrustState();
+      }
+      if (trust.phase !== 'done') {
+        const target = levelState.platforms[trust.targetIdx];
+        if (active.every(entry => platformStanding(entry.p, target))) {
+          trust.gatheredIdx = trust.targetIdx;
+          trust.safe = false; trust.safeTimer = 0;
+          trust.meLatchedTargetIdx = -1; trust.aiLatchedTargetIdx = -1;
+          if (trust.gatheredIdx >= trust.crossings) {
+            trust.phase = 'done';
+            if (levelState.door) levelState.door.open = true;
+            Sound.doorOpen();
+          } else {
+            trust.round++;
+            trust.targetIdx = trust.gatheredIdx + 1;
+            trust.seerId = trust.order[trust.round % trust.order.length];
+            trust.phase = 'seer-cross';
+            Sound.click();
+          }
+          resetTrustRespawns();
+          publishTrustState();
+        }
+      } else if (active.every(entry => hitsDoor(entry.p, levelState.door))) {
+        triggerLevelClear();
+      }
+    }
+
+    function onRoomMsg(d) {
+      if (!d || d.from === myId) return;
+      const now = performance.now();
+      const prev = roster.get(d.from);
+      roster.set(d.from, {
+        id: d.from,
+        colorIdx: d.colorIdx ?? (prev ? prev.colorIdx : 1),
+        lastSeen: now,
+        disconnectedAt: null,
+        joinOrder: prev ? prev.joinOrder : (d.joinOrder || now),
+        ready: d.ready ?? false
+      });
+      if (!peers.has(d.from)) {
+        const p = createPlayer(false, roster.get(d.from).colorIdx);
+        peers.set(d.from, p);
+      }
+      const p = peers.get(d.from);
+      p.lastSeen = now;
+      if (d.colorIdx !== undefined) applyColorToPlayer(p, d.colorIdx);
+
+      if (d.type === 'color') { buildColorPicker(); return; }
+      if (d.type === 'emote') { triggerEmote(p, d.kind, d.emph, true, d.from); return; }
+      if (d.type === 'valve') { applyValve(d.idx, true); return; }
+      if (d.type === 'trust_input' && isHost() && currentLevel === 1 && d.lvl === currentLevel && d.seed === levelSeed) {
+        handleTrustSignal(d.from, d.kind); return;
+      }
+      if (d.type === 'trust_cmd' && !isHost() && currentLevel === 1 && d.lvl === currentLevel && d.seed === levelSeed) {
+        applyTrustSnapshot(d.trust); return;
+      }
+      if (d.type === 'open' && levelState.door) { levelState.door.open = true; return; }
+      if (d.type === 'stats' && d.stats) { stats = d.stats; return; }
+      if (d.type === 'boss_cmd' && !isHost() && levelState.boss) {
+        Object.assign(levelState.boss, d.boss);
+        return;
+      }
+      if (d.type === 'boss_input' && isHost() && levelState.boss) {
+        handleBossInput(d.from, d.action, d.payload);
+        return;
+      }
+      if (d.type === 'level') {
+        if (d.rev > rev || (d.rev === rev && d.from === getHostId() && (d.lvl !== currentLevel || d.seed !== levelSeed))) {
+          rev = d.rev; loadLevel(d.lvl, true, d.seed, d.trustOrder || null);
+        }
+        return;
+      }
+      if (d.type === 'state') {
+        if (d.lvl !== undefined && (d.lvl !== currentLevel || d.seed !== levelSeed)) return;
+        for (const k of ['x', 'y', 'vx', 'vy', 'facing', 'crouch', 'glue', 'transform', 'ready']) {
+          if (d[k] !== undefined) p[k] = d[k];
+        }
+        if (!isHost()) {
+          if (d.spike !== undefined) levelState.spikeTimer = d.spike;
+          if (d.laser !== undefined) levelState.laserTimer = d.laser;
+          if (currentLevel === 1 && d.from === getHostId() && d.trust) applyTrustSnapshot(d.trust);
+        }
+      }
+      buildColorPicker();
+    }
+
+    // ---------- 7. Level Definitions (0 = Lobby F1+F2, 1..10 = Stages, 11 = BOSS) ----------
+    let levelState = {}, levelClearTimer = 0;
+
+    function recordEnter(lvl) {
+      if (lvl < 1) return;
+      if (!stats.firstEnter[lvl]) stats.firstEnter[lvl] = myId;
+      stats.lastEnter[lvl] = myId;
+    }
+
+    function loadLevel(n, fromRemote = false, seed = (Math.imul(levelSeed, 1103515245) + 12345 + n) >>> 0, trustOrder = null) {
+      levelSeed = seed;
+      if (!fromRemote) rev++;
+      let a = seed;
+      const rand = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+      currentLevel = n;
+      inMatch = n >= 1 && n <= 11;
+      levelClearTimer = 0;
+      lobbyCountdown = 0;
+      particles = []; pulseRings = [];
+      me.vx = 0; me.vy = 0; me.bubbleTimer = 0; me.ready = false; me.emote = null; me.transform = 'none'; me.glue = false;
+      aiBuddy.vx = 0; aiBuddy.vy = 0; aiBuddy.bubbleTimer = 0; aiBuddy.ready = false; aiBuddy.emote = null; aiBuddy.transform = 'none';
+
+      document.getElementById('color-picker-bar').classList.toggle('hidden', n !== 0);
+      const count = (n === 1 && activeHumanCount() === 1) ? 2 : effectivePlayerCount();
+
+      if (n === 0) {
+        me.x = 220; me.y = 400; me.safeX = 220; me.safeY = 400;
+        aiBuddy.x = 320; aiBuddy.y = 400; aiBuddy.safeX = 320; aiBuddy.safeY = 400;
+        levelState = {
+          platforms: [
+            { x: 0, y: 465, w: 1000, h: 110, color: '#EAE3D7' }, // Floor 1
+            { x: 260, y: 315, w: 480, h: 22, color: '#C9A87C', isReadyBoard: true }, // Floating Floor 2 (wide for up to 6)
+            { x: 60, y: 350, w: 130, h: 18, color: '#D7CFC0' },
+            { x: 810, y: 350, w: 130, h: 18, color: '#D7CFC0' }
+          ],
+          door: { x: 890, y: 393, w: 54, h: 72, open: false }
+        };
+      } else if (n === 1) {
+        // 1. 信任：千里眼先过桥，站稳发 ✓ 后目标板才对盲人安全；颜色仅作视觉区分。
+        const order = trustOrderIds(trustOrder);
+        const crossings = order.length <= 4 ? 4 : order.length;
+        const platforms = buildTrustPlatforms(crossings);
+        const finalPlatform = platforms[crossings];
+        levelState = {
+          platforms,
+          trust: {
+            crossings, order, round: 0, gatheredIdx: 0, targetIdx: 1,
+            seerId: order[0], safe: false, safeTimer: 0, phase: 'seer-cross',
+            meLatchedTargetIdx: -1, aiLatchedTargetIdx: -1, aiSignalTimer: 0
+          },
+          door: { x: finalPlatform.x + finalPlatform.w - 62, y: 383, w: 54, h: 72, open: false }
+        };
+        resetTrustRespawns();
+        me.x = me.safeX; me.y = me.safeY;
+        if (order.includes('ai')) { aiBuddy.x = aiBuddy.safeX; aiBuddy.y = aiBuddy.safeY; }
+      } else if (n === 2) {
+        // 2. 对号入座 + 压扁钻缝变身教学
+        const pads = Array.from({ length: count }, (_, i) => ({ x: 160 + i * (650 / count), y: 443, w: 72, h: 14, idx: i, lit: false }));
+        me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
+        levelState = {
+          platforms: [{ x: 0, y: 457, w: 1000, h: 120, color: '#EAE3D7' }],
+          gate: { x: 520, y: 260, w: 28, h: 197, open: false }, // needs flat/crouch or pads
+          pads,
+          door: { x: 895, y: 385, w: 54, h: 72, open: false }
+        };
+      } else if (n === 3) {
+        // 3. 拼图阀门（顺序长度随人数）
+        const colors = ['#FF6B6B', '#4D96FF', '#4ADE80', '#FACC15'];
+        const seqLen = Math.min(4, Math.max(2, Math.ceil(count * 0.6)));
+        const seq = [0, 1, 2, 3].sort(() => rand() - 0.5).slice(0, seqLen);
+        me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
+        levelState = {
+          platforms: [{ x: 0, y: 460, w: 1000, h: 120, color: '#EAE3D7' }],
+          valves: colors.map((c, idx) => ({ x: 240 + idx * 145, y: 460, color: c, pulled: false, idx })),
+          seq, step: 0, colors, wrongFlash: 0,
+          door: { x: 890, y: 388, w: 54, h: 72, open: false }
+        };
+      } else if (n === 4) {
+        // 4. 果冻人梯（高个门变身 + 叠罗汉上高台）
+        me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
+        levelState = {
+          platforms: [
+            { x: 0, y: 465, w: 1000, h: 120, color: '#EAE3D7' },
+            { x: 560, y: 315, w: 420, h: 24, color: '#D7CFC0' }
+          ],
+          morphGate: { x: 260, y: 365, w: 44, h: 100, mode: 'tall', label: '高个门' },
+          door: { x: 895, y: 243, w: 54, h: 72, open: true }
+        };
+      } else if (n === 5) {
+        // 5. 扶门接力（踏板 + 断后）
+        const groups = count >= 5 ? 3 : 2;
+        me.x = 70; me.y = 400; me.safeX = 70; me.safeY = 400;
+        levelState = {
+          platforms: [{ x: 0, y: 460, w: 1000, h: 120, color: '#EAE3D7' }],
+          relayPlates: Array.from({ length: groups }, (_, i) => ({ x: 220 + i * 210, y: 446, w: 72, h: 14, lit: false })),
+          door: { x: 895, y: 388, w: 54, h: 72, open: false }
+        };
+      } else if (n === 6) {
+        // 6. 超载电梯（批次随人数）
+        const targetBatch = Math.max(1, Math.floor(count / 2));
+        me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
+        levelState = {
+          platforms: [{ x: 0, y: 460, w: 1000, h: 120, color: '#EAE3D7' }],
+          elevator: { x: 430, y: 400, w: 140, h: 60, targetY: 220, rising: false, done: false, targetBatch },
+          door: { x: 895, y: 388, w: 54, h: 72, open: false }
+        };
+      } else if (n === 7) {
+        // 7. 木头人（巡逻灯指挥走停）
+        me.x = 70; me.y = 400; me.safeX = 70; me.safeY = 400;
+        levelState = {
+          platforms: [{ x: 0, y: 460, w: 1000, h: 120, color: '#EAE3D7' }],
+          lightTimer: 0, lightCycle: 3.4, isRedLight: false,
+          door: { x: 895, y: 388, w: 54, h: 72, open: true }
+        };
+      } else if (n === 8) {
+        // 8. 镜像大厅（两队隔墙互指 + 限时 + 模具机变身）
+        me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
+        levelState = {
+          platforms: [{ x: 0, y: 460, w: 1000, h: 120, color: '#EAE3D7' }],
+          wallX: 500, timer: 45,
+          mold: { x: 240, y: 375, w: 52, h: 85, shape: 'hex' },
+          door: { x: 895, y: 388, w: 54, h: 72, open: true }
+        };
+      } else if (n === 9) {
+        // 9. 心跳合拍（2-3人全员合拍，4-6人允许1人失误，时间窗放宽+连败放宽）
+        const tol = count >= 4 ? 1 : 0;
+        me.x = 120; me.y = 400; me.safeX = 120; me.safeY = 400;
+        levelState = {
+          platforms: [{ x: 0, y: 460, w: 1000, h: 120, color: '#EAE3D7' }],
+          beatTimer: 0, beatPeriod: 1.6, progress: 0, goal: 4, tol,
+          door: { x: 895, y: 388, w: 54, h: 72, open: false }
+        };
+      } else if (n === 10) {
+        // 10. 默契桥（综合盲桥 + 蜂蜜黏合 + 绳子荡沟/炮弹风机关）
+        me.x = 80; me.y = 390; me.safeX = 80; me.safeY = 390;
+        levelState = {
+          platforms: [{ x: 0, y: 455, w: 220, h: 120, color: '#EAE3D7' }, { x: 760, y: 455, w: 240, h: 120, color: '#EAE3D7' }],
+          honeyGate: { x: 160, y: 365, w: 40, h: 90 },
+          ropeSwing: 0, windCannonHit: false,
+          cannonTarget: { x: 820, y: 260, r: 26 },
+          door: { x: 895, y: 383, w: 54, h: 72, open: false }
+        };
+      } else if (n === 11) {
+        // 11. BOSS 战：果冻巨人打怪兽（9格血/3阶段，头顶3心，猜拳全员可见）
+        me.x = 240; me.y = 390; me.safeX = 240; me.safeY = 390;
+        levelState = {
+          platforms: [{ x: 0, y: 465, w: 1000, h: 120, color: '#EAE3D7' }],
+          boss: {
+            x: 760, y: 345, hp: 9, maxHp: 9, stage: 1,
+            hearts: 3, reformTimer: 0,
+            rpsTimer: 3.0, rpsChoice: null, bossRps: 'rock', rpsResult: null, loseStreak: 0,
+            attackType: 'none', attackTimer: 0,
+            bubbles: [], blockWindow: 0,
+            roles: computeBossRoles(count)
+          }
+        };
+      }
+
+      recordEnter(n);
+      if (isHost()) publishDir();
+      if (!fromRemote) publishRoom({ type: 'level', lvl: n, seed, rev, ...(n === 1 && levelState.trust ? { trustOrder: levelState.trust.order } : {}) }, 1);
+      if (n === 1) publishTrustState();
+      updateHUD();
+    }
+
+    function computeBossRoles(n) {
+      if (n <= 2) return { head: [0], handL: [0], handR: [0], belly: [1], legL: [1], legR: [1] };
+      if (n === 3) return { head: [0], handL: [0], handR: [0], belly: [1], legL: [2], legR: [2] };
+      if (n === 4) return { head: [0], belly: [0], handL: [1], handR: [2], legL: [3], legR: [3] };
+      if (n === 5) return { head: [0], belly: [0], handL: [1], handR: [2], legL: [3], legR: [4] };
+      return { head: [0], belly: [1], handL: [2], handR: [3], legL: [4], legR: [5] };
+    }
+
+    // ---------- 8. Input, Gestures & Emotes ----------
+    const keys = { left: false, right: false, down: false, jump: false };
+
+    function triggerEmote(p, kind, emph = false, fromRemote = false, pid = null) {
+      ensureAudio();
+      const now = performance.now();
+      if (p.isMe && !fromRemote) {
+        if (now - p.lastEmoteTime < 350 && p.lastEmoteKind === kind) emph = true;
+        else if (now - p.lastEmoteTime < 140) return;
+      }
+      p.lastEmoteTime = now; p.lastEmoteKind = kind;
+      p.emote = { kind, emph, timer: emph ? 2.1 : 1.7 };
+      if (kind === 1) Sound.emote1(); else if (kind === 2) Sound.emote2(); else Sound.emote3();
+      if (currentLevel === 1 && levelState.trust) {
+        const actorId = pid || (p.isMe ? myId : (p === aiBuddy ? 'ai' : null));
+        if (actorId === myId && !fromRemote && !isHost()) {
+          publishRoom({ type: 'trust_input', kind, lvl: currentLevel, seed: levelSeed, rev }, 1);
+        } else if (actorId && isHost()) {
+          handleTrustSignal(actorId, kind);
+        }
+      }
+      if (p.isMe && !fromRemote) {
+        publishRoom({ type: 'emote', kind, emph });
+        if (currentLevel === 3) tryInteractValve();
+        if (currentLevel === 11 && levelState.boss) {
+          const rpsMap = { 1: 'rock', 2: 'paper', 3: 'scissors' };
+          sendBossAction('rps', rpsMap[kind]);
+        }
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+      const k = e.key.toLowerCase();
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+      ensureAudio();
+      if (k === 'a' || k === 'arrowleft') keys.left = true;
+      if (k === 'd' || k === 'arrowright') keys.right = true;
+      if (k === 's' || k === 'arrowdown') { keys.down = true; tryInteractValve(); }
+      if (k === ' ' || k === 'w' || k === 'arrowup') {
+        keys.jump = true;
+        if (currentLevel === 11) sendBossAction('block_or_bounce');
+      }
+      if (k === 'g') me.glue = !me.glue;
+      if (k === '1') triggerEmote(me, 1);
+      if (k === '2') triggerEmote(me, 2);
+      if (k === '3') triggerEmote(me, 3);
+      if (k === 'r') loadLevel(currentLevel);
+    });
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'a' || k === 'arrowleft') keys.left = false;
+      if (k === 'd' || k === 'arrowright') keys.right = false;
+      if (k === 's' || k === 'arrowdown') keys.down = false;
+      if (k === ' ' || k === 'w' || k === 'arrowup') keys.jump = false;
+    });
+
+    document.querySelectorAll('[data-emote]').forEach(btn => {
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); triggerEmote(me, Number(btn.dataset.emote)); });
+    });
+
+    const swipeArea = document.querySelector('main');
+    const fingers = new Map();
+    let moveId = null;
+    swipeArea.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || e.target.closest('button, #room-list-overlay, #create-room-modal, #pwd-modal, #victory-overlay, #color-picker-bar')) return;
+      e.preventDefault(); ensureAudio();
+      swipeArea.setPointerCapture(e.pointerId);
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, jumped: false });
+      if (moveId === null) moveId = e.pointerId;
+    });
+    swipeArea.addEventListener('pointermove', (e) => {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      const dx = e.clientX - f.x, dy = e.clientY - f.y;
+      if (!f.jumped && dy < -28) {
+        f.jumped = true; f.y = e.clientY; keys.jump = true;
+        if (currentLevel === 11) sendBossAction('block_or_bounce');
+        setTimeout(() => { keys.jump = false; }, 150);
+      } else if (f.jumped && dy > 12) { f.jumped = false; f.y = e.clientY; }
+      if (e.pointerId !== moveId) return;
+      keys.left = dx < -14; keys.right = dx > 14;
+      if (Math.abs(dx) > 44) f.x = e.clientX - Math.sign(dx) * 44;
+      const down = !f.jumped && dy > 34 && dy > Math.abs(dx);
+      if (down && !keys.down) tryInteractValve();
+      keys.down = down;
+    });
+    const liftFinger = (e) => {
+      if (!fingers.delete(e.pointerId) || e.pointerId !== moveId) return;
+      moveId = null; keys.left = keys.right = keys.down = false;
+    };
+    swipeArea.addEventListener('pointerup', liftFinger);
+    swipeArea.addEventListener('pointercancel', liftFinger);
+
+    function tryInteractValve() {
+      if (currentLevel !== 3 || !levelState.valves) return;
+      const cx = me.x + me.w * 0.5;
+      for (const v of levelState.valves) {
+        if (Math.abs(cx - v.x) < 55) { publishRoom({ type: 'valve', idx: v.idx }); applyValve(v.idx); break; }
+      }
+    }
+    function applyValve(idx, fromRemote = false) {
+      const v = levelState.valves[idx];
+      if (!v) return;
+      if (v.idx === levelState.seq[levelState.step]) {
+        v.pulled = true; levelState.step++; Sound.click();
+        if (levelState.step >= levelState.seq.length) { levelState.door.open = true; Sound.doorOpen(); }
+      } else {
+        levelState.step = 0; levelState.valves.forEach(vl => vl.pulled = false); levelState.wrongFlash = 0.6;
+        if (!fromRemote) consecutiveFails++;
+        Sound.fail();
+      }
+    }
+
+    // ---------- 9. BOSS Logic (Host Authoritative) ----------
+    function sendBossAction(action, payload = null) {
+      if (isHost()) handleBossInput(myId, action, payload);
+      else publishRoom({ type: 'boss_input', action, payload });
+    }
+    function handleBossInput(pid, action, payload) {
+      const b = levelState.boss;
+      if (!b || b.reformTimer > 0) return;
+      if (action === 'rps' && payload) {
+        b.rpsChoice = payload;
+      } else if (action === 'block_or_bounce') {
+        b.blockWindow = 0.55;
+        for (const bub of b.bubbles) {
+          if (Math.abs(bub.x - (b.x - 120)) < 120) {
+            bub.vx = 520; bub.reflected = true; Sound.click();
+          }
+        }
+      }
+    }
+
+    function updateBoss(dt) {
+      const b = levelState.boss;
+      if (!b) return;
+      if (b.reformTimer > 0) {
+        b.reformTimer -= dt;
+        if (b.reformTimer <= 0) b.hearts = 3;
+        return;
+      }
+      if (!isHost()) return;
+
+      b.rpsTimer -= dt;
+      if (b.rpsTimer <= 0) {
+        const hands = ['rock', 'paper', 'scissors'];
+        const pick = b.rpsChoice || hands[Math.floor(Math.random() * 3)];
+        const beats = { rock: 'scissors', paper: 'rock', scissors: 'paper' };
+        let outcome = 'draw';
+        if (beats[pick] === b.bossRps) outcome = 'win';
+        else if (beats[b.bossRps] === pick) {
+          b.loseStreak++;
+          if (b.loseStreak >= 2) { outcome = 'draw'; b.loseStreak = 0; }
+          else outcome = 'lose';
+        } else b.loseStreak = 0;
+
+        b.rpsResult = outcome;
+        if (outcome === 'win') {
+          b.bubbles.push({ x: b.x - 50, y: b.y + 45, vx: -220, reflected: false });
+          b.bubbles.push({ x: b.x - 50, y: b.y + 20, vx: -240, reflected: false });
+          b.bubbles.push({ x: b.x - 50, y: b.y + 70, vx: -200, reflected: false });
+        } else if (outcome === 'draw') {
+          b.bubbles.push({ x: b.x - 50, y: b.y + 45, vx: -210, reflected: false });
+          b.attackType = 'claw'; b.attackTimer = 1.0;
+        } else {
+          const types = ['claw', 'slam', 'tail'];
+          b.attackType = types[Math.floor(Math.random() * types.length)];
+          b.attackTimer = 1.3;
+        }
+        b.bossRps = hands[Math.floor(Math.random() * 3)];
+        b.rpsChoice = null;
+        b.rpsTimer = Math.max(2.0, 3.3 - (b.stage - 1) * 0.45);
+      }
+
+      if (b.blockWindow > 0) b.blockWindow -= dt;
+      if (b.attackTimer > 0) {
+        b.attackTimer -= dt;
+        if (b.attackTimer <= 0.15 && b.blockWindow <= 0) {
+          b.hearts--; Sound.fail();
+          if (b.hearts <= 0) { b.reformTimer = 5.0; }
+        }
+        if (b.attackTimer <= 0) b.attackType = 'none';
+      }
+
+      for (let i = b.bubbles.length - 1; i >= 0; i--) {
+        const bub = b.bubbles[i];
+        bub.x += bub.vx * dt;
+        if (bub.reflected && bub.x > b.x - 20) {
+          b.hp = Math.max(0, b.hp - 1);
+          b.stage = Math.min(3, Math.floor((b.maxHp - b.hp) / 3) + 1);
+          Sound.doorOpen();
+          b.bubbles.splice(i, 1);
+          continue;
+        }
+        if (!bub.reflected && bub.x < 140) {
+          if (b.blockWindow <= 0) { b.hearts--; Sound.fail(); if (b.hearts <= 0) b.reformTimer = 5.0; }
+          b.bubbles.splice(i, 1);
+        }
+      }
+      if (b.hp <= 0) triggerLevelClear();
+      publishRoom({ type: 'boss_cmd', boss: b });
+    }
+
+    // ---------- 10. Physics & Level Rules ----------
+    function updateAI(dt) {
+      if (aiBuddy.emote && (aiBuddy.emote.timer -= dt) <= 0) aiBuddy.emote = null;
+      if (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai')) {
+        const trust = levelState.trust;
+        if (aiBuddy.bubbleTimer > 0) { aiBuddy.bubbleTimer -= dt; return; }
+        const gathered = levelState.platforms[trust.gatheredIdx];
+        const target = levelState.platforms[trust.targetIdx];
+        const aiIdx = Math.max(0, trust.order.indexOf('ai'));
+        const gatheredSlot = trustSlotX(gathered, aiIdx, trust.order.length);
+        const targetSlot = trustSlotX(target, aiIdx, trust.order.length);
+        let desiredX = gatheredSlot;
+        const aiIsSeer = trust.seerId === 'ai';
+        const aiOnTarget = platformStanding(aiBuddy, target);
+        trust.aiSignalTimer = Math.max(0, (trust.aiSignalTimer || 0) - dt);
+        if (trust.phase === 'done') {
+          desiredX = levelState.door.x + levelState.door.w / 2 - aiBuddy.w / 2;
+        } else if (aiIsSeer) {
+          desiredX = targetSlot;
+          if (aiOnTarget && trust.aiSignalTimer <= 0 && (!trust.safe || trust.safeTimer < 2.5)) {
+            triggerEmote(aiBuddy, 1, false, false, 'ai');
+            trust.aiSignalTimer = 1.2;
+          }
+        } else if (aiOnTarget || trust.safe) {
+          desiredX = targetSlot;
+        } else {
+          desiredX = gatheredSlot; // Blind AI waits for ✓; it does not cross early.
+        }
+
+        const dx = desiredX - aiBuddy.x;
+        if (Math.abs(dx) > 7) {
+          aiBuddy.vx = Math.sign(dx) * 175;
+          aiBuddy.facing = dx > 0 ? 1 : -1;
+        } else {
+          aiBuddy.vx *= Math.pow(0.001, dt);
+        }
+        // Small hop only when leaving the gathered platform toward an allowed target/door.
+        if (aiBuddy.onGround && Math.abs(dx) > 24) {
+          const leavingRight = aiBuddy.vx > 0 && aiBuddy.x + aiBuddy.w >= gathered.x + gathered.w - 5 && desiredX > gathered.x + gathered.w;
+          const leavingLeft = aiBuddy.vx < 0 && aiBuddy.x <= gathered.x + 5 && desiredX < gathered.x;
+          if (leavingRight || leavingLeft) { aiBuddy.vy = -430; aiBuddy.onGround = false; }
+        }
+        aiBuddy.vy += 1250 * dt;
+        aiBuddy.x += aiBuddy.vx * dt;
+        aiBuddy.y += aiBuddy.vy * dt;
+        aiBuddy.x = Math.max(10, Math.min(VW - 10 - aiBuddy.w, aiBuddy.x));
+        const solids = [gathered];
+        if (trust.phase === 'done' || aiIsSeer || trust.safe || trust.aiLatchedTargetIdx === trust.targetIdx) solids.push(target);
+        aiBuddy.onGround = false;
+        for (const solid of solids) {
+          if (aiBuddy.x + aiBuddy.w > solid.x && aiBuddy.x < solid.x + solid.w && aiBuddy.vy >= 0 &&
+              aiBuddy.y + aiBuddy.h >= solid.y && aiBuddy.y + aiBuddy.h - aiBuddy.vy * dt <= solid.y + 18) {
+            aiBuddy.y = solid.y - aiBuddy.h;
+            aiBuddy.vy = 0;
+            aiBuddy.onGround = true;
+            if (solid.trustIdx === trust.targetIdx && trust.safe && !aiIsSeer) trust.aiLatchedTargetIdx = trust.targetIdx;
+          }
+        }
+        if (aiBuddy.y > VH + 40) {
+          aiBuddy.bubbleTimer = 0.8;
+          aiBuddy.x = aiBuddy.safeX; aiBuddy.y = aiBuddy.safeY;
+          aiBuddy.vx = 0; aiBuddy.vy = 0;
+          stats.deaths.ai = (stats.deaths.ai || 0) + 1;
+          Sound.fail();
+        }
+        return;
+      }
+      if (currentLevel !== 0 || activeHumanCount() > 1) return;
+      const board = levelState.platforms.find(p => p.isReadyBoard);
+      if (!board) return;
+      const tx = board.x + board.w * 0.6;
+      if (Math.abs(aiBuddy.x - tx) > 8) { aiBuddy.vx = (tx > aiBuddy.x ? 1 : -1) * 140; aiBuddy.facing = aiBuddy.vx > 0 ? 1 : -1; }
+      else { aiBuddy.vx *= 0.8; aiBuddy.ready = aiBuddy.y < board.y; }
+      aiBuddy.vy += 1250 * dt; aiBuddy.x += aiBuddy.vx * dt; aiBuddy.y += aiBuddy.vy * dt;
+      if (aiBuddy.y + aiBuddy.h >= board.y && aiBuddy.x + aiBuddy.w > board.x && aiBuddy.x < board.x + board.w && aiBuddy.vy >= 0) {
+        aiBuddy.y = board.y - aiBuddy.h; aiBuddy.vy = 0; aiBuddy.onGround = true; aiBuddy.ready = true;
+      } else if (aiBuddy.y + aiBuddy.h >= 465) {
+        aiBuddy.y = 465 - aiBuddy.h; aiBuddy.vy = 0; aiBuddy.onGround = true; aiBuddy.ready = false;
+      }
+    }
+
+    function updatePlayer(p, dt) {
+      if (p.emote && (p.emote.timer -= dt) <= 0) p.emote = null;
+      p.blinkTimer -= dt; if (p.blinkTimer < -0.15) p.blinkTimer = 2 + Math.random() * 2;
+      p.squashX += (1 - p.squashX) * Math.min(1, dt * 14);
+      p.squashY += (1 - p.squashY) * Math.min(1, dt * 14);
+      if (p.bubbleTimer > 0) { p.bubbleTimer -= dt; return; }
+
+      const speed = p.transform === 'stretch' ? 310 : 260;
+      const jumpVel = p.transform === 'tall' ? -630 : -510;
+      if (keys.left) { p.vx = -speed; p.facing = -1; }
+      else if (keys.right) { p.vx = speed; p.facing = 1; }
+      else p.vx *= Math.pow(0.001, dt);
+      p.crouch = keys.down && p.onGround;
+      if (keys.jump && p.onGround) { p.vy = jumpVel; p.onGround = false; p.squashX = 0.8; p.squashY = 1.25; Sound.jump(); }
+
+      p.vy += 1250 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.x < 10) p.x = 10;
+      if (p.x + p.w > VW - 10) p.x = VW - 10 - p.w;
+
+      // Morph gates
+      if (currentLevel === 4 && levelState.morphGate && Math.abs(p.x - levelState.morphGate.x) < 40) p.transform = 'tall';
+      if (currentLevel === 8 && levelState.mold && Math.abs(p.x - levelState.mold.x) < 45) p.transform = 'hex';
+      if (currentLevel === 10 && levelState.honeyGate && Math.abs(p.x - levelState.honeyGate.x) < 45) p.transform = 'glue';
+
+      // Gate in level 2 opens if crouched/flat
+      if (currentLevel === 2 && levelState.gate && p.crouch && Math.abs(p.x - levelState.gate.x) < 90) levelState.gate.open = true;
+
+      let solids = [...(levelState.platforms || [])];
+      if (currentLevel === 1 && levelState.trust) {
+        const trust = levelState.trust;
+        const gathered = levelState.platforms[trust.gatheredIdx];
+        const target = levelState.platforms[trust.targetIdx];
+        solids = [gathered];
+        // Future platforms are not solid yet, so nobody can skip the current crossing.
+        if (trust.phase === 'done' || trust.seerId === myId || trust.safe || trust.meLatchedTargetIdx === trust.targetIdx) solids.push(target);
+      }
+      p.onGround = false;
+      for (const s of solids) {
+        if (s.isReadyBoard && keys.down) continue; // S drops through floating F2 board
+        if (p.x + p.w > s.x && p.x < s.x + s.w && p.vy >= 0 && p.y + p.h >= s.y && p.y + p.h - p.vy * dt <= s.y + 18) {
+          p.y = s.y - p.h; p.vy = 0; p.onGround = true;
+          if (currentLevel === 1 && levelState.trust && s.trustIdx === levelState.trust.targetIdx &&
+              levelState.trust.safe && levelState.trust.seerId !== myId) {
+            levelState.trust.meLatchedTargetIdx = levelState.trust.targetIdx;
+          }
+        }
+      }
+      if (p.y > VH + 40) {
+        p.bubbleTimer = 0.8; p.x = p.safeX; p.y = p.safeY; p.vy = 0;
+        stats.deaths[myId] = (stats.deaths[myId] || 0) + 1;
+        consecutiveFails++;
+        Sound.fail();
+      }
+    }
+
+    function hitsDoor(p, d) {
+      return d && d.open && p.x + p.w > d.x + 8 && p.x < d.x + d.w - 8 && p.y + p.h > d.y + 10 && p.y < d.y + d.h;
+    }
+
+    function triggerLevelClear() {
+      if (levelClearTimer > 0) return;
+      levelClearTimer = 0.85;
+      consecutiveFails = 0;
+      Sound.doorOpen();
+    }
+
+    let syncTick = 0, dirTick = 0;
+    function update(dt) {
+      const now = performance.now();
+      // Prune 30s expired disconnections
+      for (const [pid, info] of roster.entries()) {
+        if (pid !== myId && info.disconnectedAt && now - info.disconnectedAt > 30000) {
+          roster.delete(pid); peers.delete(pid); buildColorPicker();
+        } else if (pid !== myId && !info.disconnectedAt && now - info.lastSeen > 5000) {
+          info.disconnectedAt = now;
+        }
+      }
+
+      if (currentRoom) {
+        updateAI(dt);
+        updatePlayer(me, dt);
+        updateBoss(dt);
+
+        if (levelClearTimer > 0) {
+          levelClearTimer -= dt;
+          if (levelClearTimer <= 0) {
+            if (currentLevel < 11) loadLevel(currentLevel + 1);
+            else {
+              // All 11 cleared -> return to Lobby F1 + show settlement overlay
+              publishRoom({ type: 'stats', stats }, 1);
+              loadLevel(0, true);
+              renderStatsOverlay();
+              document.getElementById('victory-overlay').classList.remove('hidden');
+            }
+          }
+        } else if (currentLevel === 0) {
+          const board = levelState.platforms.find(p => p.isReadyBoard);
+          const allPlayers = [me, ...peers.values(), ...(activeHumanCount() === 1 ? [aiBuddy] : [])];
+          const allOnBoard = allPlayers.length >= 2 && allPlayers.every(p => p.y + p.h <= board.y + 6 && p.x + p.w > board.x && p.x < board.x + board.w);
+          if (allOnBoard) {
+            lobbyCountdown = Math.min(3.0, lobbyCountdown + dt);
+            if (lobbyCountdown >= 3.0 && isHost()) loadLevel(1);
+          } else lobbyCountdown = 0;
+        } else if (currentLevel === 1 && levelState.trust) {
+          updateTrust(dt);
+        } else if (currentLevel === 2) {
+          if (levelState.pads) levelState.pads.forEach(pd => { if (Math.abs(me.x - pd.x) < 48) pd.lit = true; });
+          if (levelState.pads && levelState.pads.every(pd => pd.lit)) levelState.door.open = true;
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else if (currentLevel === 3) {
+          if (levelState.wrongFlash > 0) levelState.wrongFlash -= dt;
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else if (currentLevel === 5) {
+          if (levelState.relayPlates) levelState.relayPlates.forEach(pl => { if (Math.abs(me.x - pl.x) < 48) pl.lit = true; });
+          if (levelState.relayPlates && levelState.relayPlates.every(pl => pl.lit)) levelState.door.open = true;
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else if (currentLevel === 6) {
+          const el = levelState.elevator;
+          if (el && Math.abs(me.x - (el.x + 50)) < 70) { el.rising = true; el.y += (el.targetY - el.y) * Math.min(1, dt * 3); if (Math.abs(el.y - el.targetY) < 12) { el.done = true; levelState.door.open = true; } }
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else if (currentLevel === 7) {
+          levelState.lightTimer = (levelState.lightTimer + dt) % levelState.lightCycle;
+          levelState.isRedLight = levelState.lightTimer > 2.1;
+          if (levelState.isRedLight && Math.abs(me.vx) > 45) { me.x = me.safeX; me.y = me.safeY; stats.deaths[myId] = (stats.deaths[myId] || 0) + 1; Sound.fail(); }
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else if (currentLevel === 8) {
+          levelState.timer = Math.max(0, levelState.timer - dt);
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else if (currentLevel === 9) {
+          levelState.beatTimer += dt;
+          const win = (consecutiveFails >= 3 ? 1.25 : 1.0);
+          if (levelState.beatTimer >= levelState.beatPeriod) {
+            levelState.beatTimer = 0;
+            if (keys.jump || win > 1.0) { levelState.progress++; if (levelState.progress >= levelState.goal) levelState.door.open = true; }
+          }
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else if (currentLevel === 10) {
+          levelState.ropeSwing += dt * 2.4;
+          if (me.x > 640) { levelState.windCannonHit = true; levelState.door.open = true; }
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        }
+
+        syncTick += dt;
+        if (syncTick > 0.06) {
+          syncTick = 0;
+          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}) });
+        }
+        dirTick += dt;
+        if (dirTick > 2.5) { dirTick = 0; publishDir(); }
+      }
+      particles = particles.filter(pt => { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 320 * dt; pt.life -= dt; return pt.life > 0; });
+      pulseRings = pulseRings.filter(r => { r.r += (r.maxR - r.r) * dt * 7; r.life -= dt; return r.life > 0; });
+    }
+
+    function renderStatsOverlay() {
+      const box = document.getElementById('stats-table');
+      const rows = Object.keys(stats.deaths).map(pid => {
+        const c = roster.get(pid)?.colorIdx ?? 0;
+        return `<div class="flex justify-between"><span>果冻 #${PALETTE[c].name}</span><span>死亡 ${stats.deaths[pid] || 0} 次</span></div>`;
+      });
+      const stageLines = Object.keys(stats.firstEnter).map(k => `<div class="text-[11px] text-[#7B7267]">第 ${k} 关 · 首进/末进已记录</div>`);
+      box.innerHTML = rows.concat(stageLines).join('') || '<div>本局统计已归档</div>';
+    }
+
+    // ---------- 11. Rendering + Fog Emote Edge Indicator ----------
+    function roundRect(x, y, w, h, r) {
+      ctx.beginPath(); ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+    }
+    function drawDoor(d) {
+      if (!d) return;
+      roundRect(d.x, d.y, d.w, d.h, 14);
+      ctx.fillStyle = d.open ? '#4ADE80' : '#C9C0B1'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#3F3A34'; ctx.stroke();
+    }
+    function drawPlayer(p) {
+      ctx.save();
+      const cx = p.x + p.w * 0.5, bottomY = p.y + p.h;
+      ctx.translate(cx, bottomY);
+      const sy = (p.crouch ? 0.72 : (p.transform === 'tall' ? 1.42 : 1)) * p.squashY;
+      const sx = (p.crouch ? 1.18 : (p.transform === 'stretch' ? 1.55 : 1)) * p.squashX;
+      ctx.scale(sx, sy);
+      roundRect(-p.w * 0.5, -p.h, p.w, p.h, p.transform === 'hex' ? 4 : 13);
+      ctx.fillStyle = p.color; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = p.borderColor; ctx.stroke();
+      const eo = p.facing * 5;
+      ctx.fillStyle = '#3F3A34';
+      ctx.beginPath(); ctx.arc(eo - 6, -24, 3, 0, Math.PI * 2); ctx.arc(eo + 6, -24, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      drawEmoteBubble(p, cx, p.y - 26);
+    }
+    function drawEmoteBubble(p, bx, by) {
+      if (!p.emote) return;
+      const em = p.emote;
+      const pad = 22;
+      const cx = Math.max(pad, Math.min(VW - pad, bx));
+      const cy = Math.max(pad + 42, Math.min(VH - pad, by));
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = em.kind === 1 ? '#22C55E' : em.kind === 2 ? '#EF4444' : '#F59E0B';
+      ctx.stroke();
+      ctx.font = '700 17px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fillText(em.kind === 1 ? '✓' : em.kind === 2 ? '✕' : '?', cx, cy + 1);
+      ctx.restore();
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, VW, VH);
+      ctx.fillStyle = '#FFFDF9'; ctx.fillRect(0, 0, VW, VH);
+
+      for (const pl of levelState.platforms || []) {
+        roundRect(pl.x, pl.y, pl.w, pl.h, 8);
+        ctx.fillStyle = pl.color; ctx.fill();
+      }
+
+      if (currentLevel === 0) {
+        if (lobbyCountdown > 0) {
+          ctx.font = '700 32px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#3F3A34';
+          ctx.fillText(Math.ceil(3 - lobbyCountdown), VW * 0.5, 130);
+        }
+        drawDoor(levelState.door);
+      } else if (currentLevel === 1 && levelState.trust) {
+        const trust = levelState.trust;
+        const target = levelState.platforms[trust.targetIdx];
+        if (target && trust.phase !== 'done') {
+          ctx.save();
+          roundRect(target.x, target.y, target.w, target.h, 8);
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = trust.safe ? '#22C55E' : '#F59E0B';
+          if (!trust.safe) ctx.setLineDash([8, 6]);
+          ctx.stroke();
+          ctx.restore();
+          if (trust.safe && trust.seerId === myId) {
+            ctx.fillStyle = '#E7E1D6'; ctx.fillRect(target.x, target.y - 14, target.w, 7);
+            ctx.fillStyle = '#22C55E'; ctx.fillRect(target.x, target.y - 14, target.w * Math.max(0, trust.safeTimer / 8), 7);
+          }
+        }
+        drawDoor(levelState.door);
+      } else if (currentLevel === 2) {
+        (levelState.pads || []).forEach(pd => { ctx.fillStyle = pd.lit ? '#4ADE80' : '#FDE68A'; ctx.fillRect(pd.x, pd.y, pd.w, pd.h); });
+        if (levelState.gate && !levelState.gate.open) { ctx.fillStyle = '#C9C0B1'; ctx.fillRect(levelState.gate.x, levelState.gate.y, levelState.gate.w, levelState.gate.h); }
+        drawDoor(levelState.door);
+      } else if (currentLevel === 3) {
+        (levelState.seq || []).forEach((ci, idx) => {
+          ctx.beginPath(); ctx.arc(380 + idx * 70, 120, 20, 0, Math.PI * 2);
+          ctx.fillStyle = levelState.colors[ci]; ctx.globalAlpha = idx < levelState.step ? 0.35 : 1; ctx.fill(); ctx.globalAlpha = 1;
+        });
+        (levelState.valves || []).forEach(v => { ctx.beginPath(); ctx.arc(v.x, v.y - (v.pulled ? 26 : 46), 16, 0, Math.PI * 2); ctx.fillStyle = v.color; ctx.fill(); });
+        drawDoor(levelState.door);
+      } else if (currentLevel === 4) {
+        const mg = levelState.morphGate;
+        ctx.fillStyle = 'rgba(74,222,128,0.28)'; ctx.fillRect(mg.x, mg.y, mg.w, mg.h);
+        drawDoor(levelState.door);
+      } else if (currentLevel === 5) {
+        (levelState.relayPlates || []).forEach(pl => { ctx.fillStyle = pl.lit ? '#4ADE80' : '#D7CFC0'; ctx.fillRect(pl.x, pl.y, pl.w, pl.h); });
+        drawDoor(levelState.door);
+      } else if (currentLevel === 6) {
+        const el = levelState.elevator;
+        ctx.fillStyle = el.done ? '#4ADE80' : '#FDE68A'; ctx.fillRect(el.x, el.y, el.w, el.h);
+        drawDoor(levelState.door);
+      } else if (currentLevel === 7) {
+        ctx.beginPath(); ctx.arc(500, 100, 26, 0, Math.PI * 2);
+        ctx.fillStyle = levelState.isRedLight ? '#EF4444' : '#4ADE80'; ctx.fill();
+        drawDoor(levelState.door);
+      } else if (currentLevel === 8) {
+        ctx.fillStyle = '#E7E1D6'; ctx.fillRect(levelState.wallX - 5, 160, 10, 300);
+        drawDoor(levelState.door);
+      } else if (currentLevel === 9) {
+        const pulse = 0.5 + 0.5 * Math.sin((levelState.beatTimer / levelState.beatPeriod) * Math.PI * 2);
+        ctx.beginPath(); ctx.arc(500, 110, 22 + pulse * 18, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,138,122,0.55)'; ctx.fill();
+        drawDoor(levelState.door);
+      } else if (currentLevel === 10) {
+        ctx.fillStyle = 'rgba(251,146,60,0.35)'; ctx.fillRect(levelState.honeyGate.x, levelState.honeyGate.y, levelState.honeyGate.w, levelState.honeyGate.h);
+        drawDoor(levelState.door);
+      } else if (currentLevel === 11 && levelState.boss) {
+        const b = levelState.boss;
+        // Monster body
+        roundRect(b.x - 65, b.y - 20, 130, 140, 28);
+        ctx.fillStyle = '#A78BFA'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#3F3A34'; ctx.stroke();
+        // HP bar + hearts + synchronized RPS countdown
+        ctx.fillStyle = '#EAE3D7'; ctx.fillRect(300, 46, 400, 16);
+        ctx.fillStyle = '#EF4444'; ctx.fillRect(300, 46, 400 * (b.hp / b.maxHp), 16);
+        ctx.font = '700 18px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#3F3A34';
+        ctx.fillText(`♥ ${b.hearts}  |  RPS ${Math.max(0, b.rpsTimer).toFixed(1)}s  |  ${b.bossRps}`, 500, 92);
+        for (const bub of b.bubbles) {
+          ctx.beginPath(); ctx.arc(bub.x, bub.y, 16, 0, Math.PI * 2);
+          ctx.fillStyle = bub.reflected ? '#4ADE80' : '#6EC5FF'; ctx.fill();
+        }
+      }
+
+      // Players
+      if ((currentLevel === 0 && activeHumanCount() === 1) || (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai'))) drawPlayer(aiBuddy);
+      for (const p of peers.values()) drawPlayer(p);
+      drawPlayer(me);
+
+      // Fog: Level 1 seer sees clearly; blind players see only their head/vicinity
+      // plus the seer's signal bubble through heavy fog. Other levels keep prior fog.
+      if (currentLevel === 1 && levelState.trust) {
+        const trust = levelState.trust;
+        if (trust.phase !== 'done' && trust.seerId !== myId) {
+          const fogGrad = ctx.createRadialGradient(me.x + me.w * 0.5, me.y + 10, 38, me.x + me.w * 0.5, me.y + 10, 118);
+          fogGrad.addColorStop(0, 'rgba(255,253,249,0)');
+          fogGrad.addColorStop(0.55, 'rgba(255,253,249,0.88)');
+          fogGrad.addColorStop(1, 'rgba(255,253,249,0.985)');
+          ctx.fillStyle = fogGrad; ctx.fillRect(0, 0, VW, VH);
+          const seer = trustPlayerById(trust.seerId);
+          if (seer) drawEmoteBubble(seer, seer.x + seer.w * 0.5, seer.y - 34);
+          drawEmoteBubble(me, me.x + me.w * 0.5, me.y - 26);
+        }
+        // Role / progress HUD stays readable above fog.
+        const roleText = trust.phase === 'done'
+          ? '一起进门'
+          : trust.seerId === myId
+            ? '你是千里眼：先到下一块板，站稳发 ✓'
+            : '你是盲人：等千里眼发 ✓ 再走';
+        ctx.save();
+        ctx.font = '700 17px Fredoka, sans-serif';
+        const label = `信任 ${Math.min(trust.round + 1, trust.crossings)}/${trust.crossings} · ${roleText}`;
+        const labelW = Math.min(620, ctx.measureText(label).width + 34);
+        roundRect((VW - labelW) / 2, 24, labelW, 38, 19);
+        ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = '#E7E1D6'; ctx.stroke();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#3F3A34';
+        ctx.fillText(label, VW / 2, 44);
+        ctx.restore();
+      } else if (inMatch && currentLevel !== 11) {
+        const fogGrad = ctx.createRadialGradient(me.x + me.w * 0.5, me.y + me.h * 0.5, 110, me.x + me.w * 0.5, me.y + me.h * 0.5, 290);
+        fogGrad.addColorStop(0, 'rgba(255,253,249,0)');
+        fogGrad.addColorStop(1, 'rgba(255,253,249,0.72)');
+        ctx.fillStyle = fogGrad; ctx.fillRect(0, 0, VW, VH);
+        for (const p of peers.values()) drawEmoteBubble(p, p.x + p.w * 0.5, p.y - 34);
+      }
+
+      for (const pt of particles) { ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fillStyle = pt.color; ctx.fill(); }
+    }
+
+    // ---------- 12. HUD & Modals ----------
+    function updateRoomUI() {
+      const txt = document.getElementById('ui-room-text');
+      const dot = document.getElementById('ui-dot');
+      if (txt) txt.textContent = currentRoom ? `${currentRoom.name} (${activeHumanCount()}/${currentRoom.maxPlayers})` : '大厅';
+      if (dot) dot.className = 'w-2 h-2 rounded-full shrink-0 ' + (currentRoom ? 'bg-[#4ADE80]' : 'bg-[#F59E0B]');
+    }
+
+    function updateHUD() {
+      const tr = t();
+      document.getElementById('ui-title').textContent = tr.title;
+      document.getElementById('ui-level').textContent = String(currentLevel);
+      document.getElementById('ui-reset').textContent = tr.reset;
+      document.getElementById('ui-share').textContent = tr.share;
+      document.getElementById('ui-move').textContent = tr.move;
+      document.getElementById('ui-jump').textContent = tr.jump;
+      document.getElementById('vic-title').textContent = tr.vicTitle;
+      document.getElementById('vic-sub').textContent = tr.vicSub;
+      document.getElementById('btn-play-again').textContent = tr.playAgain;
+      updateRoomUI();
+
+      // Disable level jump pills during active match (no mid-match join/skip)
+      document.querySelectorAll('.lvl-pill').forEach(btn => {
+        const idx = Number(btn.dataset.goto);
+        const active = idx === currentLevel;
+        btn.className = `lvl-pill px-1.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition shrink-0 ${active ? 'bg-[#FF8A7A] text-white' : 'text-[#6E665B] hover:bg-[#EFE9DF]'} ${inMatch ? 'disabled-lvl' : ''}`;
+      });
+    }
+
+    document.getElementById('btn-room').addEventListener('click', () => {
+      document.getElementById('room-list-overlay').classList.remove('hidden');
+      renderRoomList();
+    });
+    document.getElementById('btn-open-create').addEventListener('click', () => document.getElementById('create-room-modal').classList.remove('hidden'));
+    document.getElementById('btn-cancel-create').addEventListener('click', () => document.getElementById('create-room-modal').classList.add('hidden'));
+    document.getElementById('btn-confirm-create').addEventListener('click', () => {
+      const name = (document.getElementById('inp-room-name').value || '').trim() || '快乐果冻房';
+      const maxPlayers = Math.max(2, Math.min(6, Number(document.getElementById('sel-room-max').value) || 4));
+      const pwdRaw = (document.getElementById('inp-room-pwd').value || '').trim();
+      const pwd = /^\d{4}$/.test(pwdRaw) ? pwdRaw : '';
+      const id = 'r_' + Math.random().toString(36).slice(2, 9);
+      document.getElementById('create-room-modal').classList.add('hidden');
+      document.getElementById('room-list-overlay').classList.add('hidden');
+      enterRoom({ id, name, maxPlayers, pwd, joinOrder: Date.now() });
+    });
+    document.getElementById('btn-quick-solo').addEventListener('click', () => {
+      document.getElementById('room-list-overlay').classList.add('hidden');
+      enterRoom({ id: 'solo_' + Math.random().toString(36).slice(2, 7), name: '单人试玩房', maxPlayers: 6, pwd: '', joinOrder: Date.now() });
+    });
+    document.getElementById('btn-pwd-cancel').addEventListener('click', () => { pendingJoinRoom = null; document.getElementById('pwd-modal').classList.add('hidden'); });
+    document.getElementById('btn-pwd-ok').addEventListener('click', () => {
+      const val = (document.getElementById('inp-join-pwd').value || '').trim();
+      if (!pendingJoinRoom || val !== pendingJoinRoom.pwd) { showToast('密码错误'); return; }
+      const r = pendingJoinRoom; pendingJoinRoom = null;
+      document.getElementById('pwd-modal').classList.add('hidden');
+      document.getElementById('room-list-overlay').classList.add('hidden');
+      enterRoom({ id: r.id, name: r.name, maxPlayers: r.maxPlayers, pwd: r.pwd, joinOrder: Date.now() });
+    });
+
+    document.querySelectorAll('.lvl-pill').forEach(btn => btn.addEventListener('click', () => { if (!inMatch) loadLevel(Number(btn.dataset.goto)); }));
+    document.getElementById('btn-lang').addEventListener('click', () => { lang = lang === 'zh' ? 'en' : 'zh'; updateHUD(); });
+    document.getElementById('btn-mute').addEventListener('click', (e) => { muted = !muted; e.currentTarget.textContent = muted ? '🔇' : '🔊'; });
+    document.getElementById('btn-reset').addEventListener('click', () => loadLevel(currentLevel));
+    document.getElementById('btn-play-again').addEventListener('click', () => document.getElementById('victory-overlay').classList.add('hidden'));
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg; toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 1600);
+    }
+    document.getElementById('btn-share').addEventListener('click', () => {
+      const inp = document.createElement('input'); inp.value = location.href; document.body.appendChild(inp);
+      inp.select(); try { document.execCommand('copy'); } catch {} document.body.removeChild(inp);
+      showToast(t().copied);
+    });
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      update(dt); render();
+      requestAnimationFrame(loop);
+    }
+    window.addEventListener('load', () => { resizeCanvas(); updateHUD(); requestAnimationFrame(loop); });
+  </script>
+</body>
+</html>
