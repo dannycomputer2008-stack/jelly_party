@@ -1545,23 +1545,29 @@
       ctx.restore();
       drawEmoteBubble(p, cx, p.y - 26);
     }
-    function drawEmoteBubble(p, bx, by) {
+    function drawEmoteBubble(p, bx, by, throughFog = false) {
       if (!p.emote) return;
       const em = p.emote;
       const scale = em.emph ? 1.5 : 1; // double-press: bubble and glyph grow
-      const pad = 22 * scale;
+      // Through fog (blind view) bubbles are the one thing that must stay
+      // readable at a distance: slightly larger, solid color, white glyph.
+      const radius = 17 * scale * (throughFog ? 1.35 : 1);
+      const pad = radius + 5;
       const cx = Math.max(pad, Math.min(VW - pad, bx));
       // Anchor the bubble's bottom edge: by is the normal-size center, so the
       // bottom (by + 17) stays fixed and growth goes up/sideways only.
-      const cy = by + 17 - 17 * scale;
+      const cy = by + 17 - radius;
+      const color = throughFog
+        ? (em.kind === 1 ? '#16A34A' : em.kind === 2 ? '#DC2626' : '#D97706')
+        : (em.kind === 1 ? '#22C55E' : em.kind === 2 ? '#EF4444' : '#F59E0B');
       ctx.save();
-      ctx.beginPath(); ctx.arc(cx, cy, 17 * scale, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF'; ctx.fill();
-      ctx.lineWidth = 2.5 * scale;
-      ctx.strokeStyle = em.kind === 1 ? '#22C55E' : em.kind === 2 ? '#EF4444' : '#F59E0B';
+      ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fillStyle = throughFog ? color : '#FFFFFF'; ctx.fill();
+      ctx.lineWidth = (throughFog ? 3.5 : 2.5) * scale;
+      ctx.strokeStyle = throughFog ? '#3F3A34' : color;
       ctx.stroke();
-      ctx.font = `700 ${17 * scale}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = ctx.strokeStyle;
+      ctx.font = `700 ${radius}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = throughFog ? '#FFFFFF' : color;
       ctx.fillText(em.kind === 1 ? '✓' : em.kind === 2 ? '✕' : '?', cx, cy + 1);
       ctx.restore();
     }
@@ -1669,8 +1675,9 @@
       for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawPlayer(p);
       drawPlayer(me);
 
-      // Fog: Level 1 seer sees clearly; blind players see only their head/vicinity
-      // plus the seer's signal bubble through heavy fog. Other levels keep prior fog.
+      // Fog: Level 1 seer sees clearly; blind players see only their head/vicinity,
+      // the gathered/target boards, and every player's emote bubble through the
+      // fog — nothing else in the fog is visible. Other levels keep prior fog.
       if (currentLevel === 1 && levelState.trust) {
         const trust = levelState.trust;
         if (trust.phase !== 'done' && trust.seerId !== myId) {
@@ -1704,9 +1711,11 @@
             }
           }
           ctx.restore();
-          const seer = trustPlayerById(trust.seerId);
-          if (seer) drawEmoteBubble(seer, seer.x + seer.w * 0.5, seer.y - 34);
-          drawEmoteBubble(me, me.x + me.w * 0.5, me.y - 26);
+          // Emote bubbles pierce the fog for every online player (not just the
+          // seer); bodies and future boards stay hidden under it.
+          if (activeHumanCount() === 1 && trust.order.includes('ai')) drawEmoteBubble(aiBuddy, aiBuddy.x + aiBuddy.w * 0.5, aiBuddy.y - 34, true);
+          for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawEmoteBubble(p, p.x + p.w * 0.5, p.y - 34, true);
+          drawEmoteBubble(me, me.x + me.w * 0.5, me.y - 26, true);
         }
         // Role / progress HUD stays readable above fog.
         const roleText = trust.phase === 'done'
