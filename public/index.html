@@ -356,14 +356,14 @@
     function getHostId() {
       const active = [...roster.values()].filter(p => !p.disconnectedAt);
       if (!active.length) return myId;
-      active.sort((a, b) => a.joinOrder - b.joinOrder);
+      active.sort((a, b) => (a.joinOrder - b.joinOrder) || String(a.id).localeCompare(String(b.id)));
       return active[0].id;
     }
     const isHost = () => !currentRoom || getHostId() === myId;
 
     function publishRoom(msg, qos = 0) {
       if (client && client.connected && roomTopic) {
-        client.publish(roomTopic, JSON.stringify({ ...msg, from: myId, room: currentRoom ? currentRoom.id : null }), { qos });
+        client.publish(roomTopic, JSON.stringify({ ...msg, from: myId, room: currentRoom ? currentRoom.id : null, joinOrder: roster.get(myId)?.joinOrder }), { qos });
       }
     }
     function helloPayload(reply = false) {
@@ -637,12 +637,16 @@
     function trustSnapshot() {
       const trust = levelState.trust;
       if (!trust) return null;
+      const order = sanitizeTrustOrder(trust.order);
+      if (order.length >= 2 && !order.includes(trust.seerId)) {
+        trust.seerId = order[((trust.round % order.length) + order.length) % order.length];
+      }
       return {
         crossings: trust.crossings, round: trust.round,
         gatheredIdx: trust.gatheredIdx, targetIdx: trust.targetIdx,
         seerId: trust.seerId, safe: trust.safe, safeRev: trust.safeRev || 0,
         safeTimer: trust.safe ? Math.max(0, (trust.safeEndsAt - performance.now()) / 1000) : 0,
-        phase: trust.phase, order: sanitizeTrustOrder(trust.order), doorOpen: Boolean(levelState.door && levelState.door.open)
+        phase: trust.phase, order, doorOpen: Boolean(levelState.door && levelState.door.open)
       };
     }
     function publishTrustState() {
@@ -664,7 +668,11 @@
       trust.round = snap.round ?? trust.round;
       trust.gatheredIdx = snap.gatheredIdx ?? trust.gatheredIdx;
       trust.targetIdx = snap.targetIdx ?? trust.targetIdx;
-      trust.seerId = snap.seerId || trust.seerId;
+      // Host snapshot is authoritative for the seer; never keep a seer outside
+      // the order (that left both ends blind). Derive from round as fallback.
+      trust.seerId = trust.order.includes(snap.seerId)
+        ? snap.seerId
+        : trust.order[((trust.round % trust.order.length) + trust.order.length) % trust.order.length];
       // Ignore stale snapshots so an old state packet cannot shorten a renewed window.
       if ((snap.safeRev || 0) >= (trust.safeRev || 0)) {
         trust.safeRev = snap.safeRev || 0;
@@ -779,7 +787,7 @@
     function senderIsHost(d) {
       const mine = roster.get(myId), theirs = roster.get(d.from);
       if (!theirs) return false;
-      const active = [...roster.values()].filter(i => !i.disconnectedAt).sort((a, b) => a.joinOrder - b.joinOrder);
+      const active = [...roster.values()].filter(i => !i.disconnectedAt).sort((a, b) => (a.joinOrder - b.joinOrder) || String(a.id).localeCompare(String(b.id)));
       return active.length > 0 && active[0].id === d.from && (!mine || theirs.joinOrder <= mine.joinOrder);
     }
     function syncLevelFromHost(d, trustOrder = null) {
@@ -805,7 +813,7 @@
         colorIdx: d.colorIdx ?? (prev ? prev.colorIdx : 1),
         lastSeen: now,
         disconnectedAt: null,
-        joinOrder: prev ? prev.joinOrder : (d.joinOrder || Date.now()),
+        joinOrder: d.joinOrder ?? (prev ? prev.joinOrder : Date.now()), // sender's own join time: receipt-time placeholders made both ends think they were host
         ready: d.ready ?? (prev ? prev.ready : false)
       });
       if (!peers.has(d.from)) {
