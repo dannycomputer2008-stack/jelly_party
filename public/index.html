@@ -52,6 +52,9 @@
         <span id="ui-demo-tag" class="hidden xl:inline text-[10px] text-[#8C8377] font-semibold">MQTT演示</span>
       </button>
 
+      <button id="btn-leave-top" class="hidden bg-white/90 hover:bg-[#FDECEA] border-2 border-[#F3C6BE] rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#C95446] pill-shadow shrink-0">
+        <span id="ui-leave-top">退出房间</span>
+      </button>
       <button id="btn-share" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#4A453E] pill-shadow shrink-0">
         <span id="ui-share">分享</span>
       </button>
@@ -93,31 +96,31 @@
         <div class="w-full max-w-3xl bg-[#FFFDF9] border-[3px] border-[#E7E1D6] rounded-3xl p-4 sm:p-6 shadow-xl flex flex-col max-h-full">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h1 class="text-xl sm:text-2xl font-bold text-[#3F3A34]">果冻派对 · Jelly Party</h1>
-              <p class="text-[11px] sm:text-xs text-[#7B7267]">纯前端 MQTT 演示级联机（非强安全密码） · 单局上限 6 人 · 主动退出立即释放 · 异常断线占坑约 10s</p>
+              <h1 id="ui-lobby-title" class="text-xl sm:text-2xl font-bold text-[#3F3A34]">果冻派对</h1>
+              <p id="ui-lobby-sub" class="text-[11px] sm:text-xs text-[#7B7267]">纯前端 MQTT 演示级联机（非强安全密码） · 单局上限 6 人 · 主动退出立即释放 · 异常断线占坑约 10s</p>
             </div>
             <div class="flex items-center gap-2">
               <button id="btn-open-create" class="bg-[#FF8A7A] hover:bg-[#F57463] text-white font-bold px-4 py-2 rounded-full border-2 border-[#E06150] shadow-[0_3px_0_#E06150] text-xs sm:text-sm">
-                + 新建房间
+                <span id="ui-create-room">+ 新建房间</span>
               </button>
               <button id="btn-quick-solo" class="bg-white hover:bg-[#F6F1E7] text-[#3F3A34] font-bold px-3.5 py-2 rounded-full border-2 border-[#E7E1D6] text-xs sm:text-sm">
-                单人试玩
+                <span id="ui-solo">单人试玩</span>
               </button>
               <button id="btn-leave-room" class="hidden bg-white hover:bg-[#FDECEA] text-[#C95446] font-bold px-3.5 py-2 rounded-full border-2 border-[#F3C6BE] text-xs sm:text-sm">
-                退出房间
+                <span id="ui-leave-room">退出房间</span>
               </button>
             </div>
           </div>
 
           <div class="grid grid-cols-12 text-[11px] sm:text-xs font-bold text-[#7B7267] px-3 py-1.5 border-b-2 border-[#EFE9DF]">
-            <div class="col-span-5">房间名称</div>
-            <div class="col-span-2 text-center">人数</div>
-            <div class="col-span-2 text-center">密码</div>
-            <div class="col-span-3 text-right">操作</div>
+            <div id="ui-col-room" class="col-span-5">房间名称</div>
+            <div id="ui-col-players" class="col-span-2 text-center">人数</div>
+            <div id="ui-col-pwd" class="col-span-2 text-center">密码</div>
+            <div id="ui-col-action" class="col-span-3 text-right">操作</div>
           </div>
 
           <div id="room-list-body" class="flex-1 overflow-y-auto divide-y divide-[#EFE9DF] my-1 min-h-[160px] max-h-[300px]">
-            <div class="py-10 text-center text-xs text-[#8C8377]">正在同步房间目录… 也可直接点「新建房间」</div>
+            <div id="ui-syncing" class="py-10 text-center text-xs text-[#8C8377]">正在同步房间目录… 也可直接点「新建房间」</div>
           </div>
         </div>
       </div>
@@ -125,32 +128,32 @@
       <!-- Create Room Modal -->
       <div id="create-room-modal" class="hidden absolute inset-0 bg-[#3F3A34]/40 backdrop-blur-xs rounded-3xl flex items-center justify-center p-4 z-30">
         <div class="bg-[#FFFDF9] border-[3px] border-[#E7E1D6] rounded-3xl p-6 w-full max-w-md shadow-2xl">
-          <h3 class="text-lg font-bold text-[#3F3A34] mb-4">新建房间</h3>
+          <h3 id="ui-create-title" class="text-lg font-bold text-[#3F3A34] mb-4">新建房间</h3>
           <div class="space-y-3 text-sm">
             <div>
-              <label class="block text-xs font-bold text-[#6E665B] mb-1">房间名称</label>
+              <label id="ui-room-name-label" class="block text-xs font-bold text-[#6E665B] mb-1">房间名称</label>
               <input id="inp-room-name" type="text" maxlength="20" placeholder="例如：今晚开黑局" class="w-full px-3.5 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white text-[#3F3A34] focus:outline-none focus:border-[#FF8A7A]" />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-bold text-[#6E665B] mb-1">人数上限 (2–6)</label>
+                <label id="ui-max-label" class="block text-xs font-bold text-[#6E665B] mb-1">人数上限 (2–6)</label>
                 <select id="sel-room-max" class="w-full px-3 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white text-[#3F3A34]">
-                  <option value="2">2 人</option>
-                  <option value="3">3 人</option>
-                  <option value="4" selected>4 人</option>
-                  <option value="5">5 人</option>
-                  <option value="6">6 人</option>
+                  <option id="ui-opt-2" value="2">2 人</option>
+                  <option id="ui-opt-3" value="3">3 人</option>
+                  <option id="ui-opt-4" value="4" selected>4 人</option>
+                  <option id="ui-opt-5" value="5">5 人</option>
+                  <option id="ui-opt-6" value="6">6 人</option>
                 </select>
               </div>
               <div>
-                <label class="block text-xs font-bold text-[#6E665B] mb-1">4 位数字密码 (可选)</label>
+                <label id="ui-pwd-label" class="block text-xs font-bold text-[#6E665B] mb-1">4 位数字密码 (可选)</label>
                 <input id="inp-room-pwd" type="text" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="如 1234" class="w-full px-3.5 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white text-[#3F3A34] focus:outline-none focus:border-[#FF8A7A]" />
               </div>
             </div>
           </div>
           <div class="flex justify-end gap-2 mt-5">
-            <button id="btn-cancel-create" class="px-4 py-2 rounded-full border-2 border-[#E7E1D6] text-xs font-bold text-[#6E665B] bg-white">取消</button>
-            <button id="btn-confirm-create" class="px-5 py-2 rounded-full border-2 border-[#E06150] bg-[#FF8A7A] text-white text-xs font-bold shadow-[0_3px_0_#E06150]">创建并进入</button>
+            <button id="btn-cancel-create" class="px-4 py-2 rounded-full border-2 border-[#E7E1D6] text-xs font-bold text-[#6E665B] bg-white"><span id="ui-cancel-create">取消</span></button>
+            <button id="btn-confirm-create" class="px-5 py-2 rounded-full border-2 border-[#E06150] bg-[#FF8A7A] text-white text-xs font-bold shadow-[0_3px_0_#E06150]"><span id="ui-confirm-create">创建并进入</span></button>
           </div>
         </div>
       </div>
@@ -158,18 +161,18 @@
       <!-- Password Modal -->
       <div id="pwd-modal" class="hidden absolute inset-0 bg-[#3F3A34]/40 backdrop-blur-xs rounded-3xl flex items-center justify-center p-4 z-30">
         <div class="bg-[#FFFDF9] border-[3px] border-[#E7E1D6] rounded-3xl p-6 w-full max-w-xs shadow-2xl text-center">
-          <h3 class="text-base font-bold text-[#3F3A34] mb-2">输入 4 位房间密码</h3>
+          <h3 id="ui-pwd-title" class="text-base font-bold text-[#3F3A34] mb-2">输入 4 位房间密码</h3>
           <input id="inp-join-pwd" type="text" inputmode="numeric" maxlength="4" placeholder="••••" class="w-full text-center tracking-[0.4em] text-lg font-bold px-3 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white mb-3" />
           <div class="flex justify-center gap-2">
-            <button id="btn-pwd-cancel" class="px-4 py-1.5 rounded-full border-2 border-[#E7E1D6] text-xs font-bold text-[#6E665B]">取消</button>
-            <button id="btn-pwd-ok" class="px-5 py-1.5 rounded-full border-2 border-[#E06150] bg-[#FF8A7A] text-white text-xs font-bold">进入</button>
+            <button id="btn-pwd-cancel" class="px-4 py-1.5 rounded-full border-2 border-[#E7E1D6] text-xs font-bold text-[#6E665B]"><span id="ui-pwd-cancel">取消</span></button>
+            <button id="btn-pwd-ok" class="px-5 py-1.5 rounded-full border-2 border-[#E06150] bg-[#FF8A7A] text-white text-xs font-bold"><span id="ui-pwd-ok">进入</span></button>
           </div>
         </div>
       </div>
 
       <!-- Color Picker Strip (Room Floor 1) -->
       <div id="color-picker-bar" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 bg-white/95 border-2 border-[#E7E1D6] rounded-full px-3 py-1.5 flex items-center gap-2 shadow-md z-10">
-        <span class="text-[11px] font-bold text-[#6E665B] pr-1">选色</span>
+        <span id="ui-color-label" class="text-[11px] font-bold text-[#6E665B] pr-1">选色</span>
         <div id="color-swatches" class="flex items-center gap-1.5"></div>
       </div>
 
@@ -215,7 +218,7 @@
       <span id="ui-move">移动/下蹲/黏合</span>
     </div>
     <div class="flex items-center gap-1.5 bg-white/80 border-2 border-[#E7E1D6] rounded-full px-3 py-1 pill-shadow">
-      <kbd class="bg-[#EFE9DF] px-2 py-0.5 rounded">Space</kbd>
+      <kbd id="ui-space" class="bg-[#EFE9DF] px-2 py-0.5 rounded">空格</kbd>
       <span id="ui-jump">跳跃/格挡/弹泡</span>
     </div>
     <div class="flex items-center gap-1.5">
@@ -228,11 +231,48 @@
   <script>
     // ---------- 1. Localization ----------
     const I18N = {
-      zh: { title: '果冻派对 · Jelly Party', reset: '重开', share: '分享', move: '移动/下蹲/黏合', jump: '跳跃/格挡/弹泡', copied: '链接已复制', vicTitle: '默契满分 · 全关结算', vicSub: '1–11 关已通关 · 已返回大厅 1 楼', playAgain: '留在 1 楼继续' },
-      en: { title: 'Jelly Party · 果冻派对', reset: 'Reset', share: 'Share', move: 'Move/Crouch/Glue', jump: 'Jump/Block/Bounce', copied: 'Link copied', vicTitle: 'Perfect Sync · Final Stats', vicSub: 'Stages 1–11 Cleared · Returned to Lobby F1', playAgain: 'Stay on F1' }
+      zh: {
+        title: '果冻派对', reset: '重开', share: '分享', move: '移动/下蹲/黏合', jump: '跳跃/格挡/弹泡', space: '空格',
+        copied: '链接已复制', vicTitle: '默契满分 · 全关结算', vicSub: '1–11 关已通关 · 已返回大厅 1 楼', playAgain: '留在 1 楼继续',
+        lobby: '大厅', demoTag: 'MQTT 演示', roomBtnTitle: '大厅 / 分享', muteTitle: '静音',
+        lobbySub: '纯前端 MQTT 演示级联机（非强安全密码） · 单局上限 6 人 · 主动退出立即释放 · 异常断线占坑约 10 秒',
+        createRoom: '+ 新建房间', solo: '单人试玩', leaveRoom: '退出房间',
+        colRoom: '房间名称', colPlayers: '人数', colPwd: '密码', colAction: '操作',
+        syncing: '正在同步房间目录… 也可直接点「新建房间」', noRooms: '暂无在线房间，点击右上角「新建房间」或「单人试玩」',
+        pwd4: '🔒 4位', open: '公开', inMatch: '游戏中', full: '已满', join: '加入',
+        createTitle: '新建房间', roomNameLabel: '房间名称', roomNamePh: '例如：今晚开黑局', maxLabel: '人数上限 (2–6)',
+        playersUnit: '人', pwdLabel: '4 位数字密码 (可选)', pwdPh: '如 1234', cancel: '取消', createEnter: '创建并进入',
+        pwdTitle: '输入 4 位房间密码', enter: '进入', colorLabel: '选色',
+        defaultRoom: '快乐果冻房', soloRoom: '单人试玩房', roomPrefix: '房间 ',
+        wrongPwd: '密码错误', hostOnlyLevel: '只有房主能选关 · 全员站上准备板自动开始', hostOnlyReset: '只有房主能重开这一关',
+        readyBoard: '★ 准备板 ★', readyHint: '跳上绿色准备板，全员站好 3 秒自动开始', readyGo: '全员到齐，马上开始…',
+        trust: '信任', trustDone: '一起进门', trustSeer: '你是千里眼：先到下一块板，站稳发 ✓', trustBlind: '你是盲人：等千里眼发 ✓ 再走',
+        jelly: '果冻', deaths: '死亡', times: '次', stage: '关', stageRecord: '首进/末进已记录', statsArchived: '本局统计已归档',
+        tallGate: '高个门', rps: '猜拳', rock: '石头', paper: '布', scissors: '剪刀'
+      },
+      en: {
+        title: 'Jelly Party', reset: 'Reset', share: 'Share', move: 'Move/Crouch/Glue', jump: 'Jump/Block/Bounce', space: 'Space',
+        copied: 'Link copied', vicTitle: 'Perfect Sync · Final Stats', vicSub: 'Stages 1–11 Cleared · Returned to Lobby F1', playAgain: 'Stay on F1',
+        lobby: 'Lobby', demoTag: 'MQTT Demo', roomBtnTitle: 'Lobby / Share', muteTitle: 'Mute',
+        lobbySub: 'Front-end-only MQTT demo multiplayer (password is not strong security) · Up to 6 players · Leaving frees your slot at once · Dropped connections hold a slot for ~10s',
+        createRoom: '+ New Room', solo: 'Solo Play', leaveRoom: 'Leave Room',
+        colRoom: 'Room', colPlayers: 'Players', colPwd: 'Password', colAction: 'Action',
+        syncing: 'Syncing room directory… or tap “New Room”', noRooms: 'No rooms online yet. Tap “New Room” or “Solo Play” above.',
+        pwd4: '🔒 4-digit', open: 'Open', inMatch: 'In Game', full: 'Full', join: 'Join',
+        createTitle: 'New Room', roomNameLabel: 'Room Name', roomNamePh: 'e.g. Game Night', maxLabel: 'Max Players (2–6)',
+        playersUnit: 'players', pwdLabel: '4-digit Password (optional)', pwdPh: 'e.g. 1234', cancel: 'Cancel', createEnter: 'Create & Enter',
+        pwdTitle: 'Enter 4-digit Room Password', enter: 'Enter', colorLabel: 'Color',
+        defaultRoom: 'Happy Jelly Room', soloRoom: 'Solo Room', roomPrefix: 'Room ',
+        wrongPwd: 'Wrong password', hostOnlyLevel: 'Only the host can pick a stage · Stand on the ready board to auto-start', hostOnlyReset: 'Only the host can restart this stage',
+        readyBoard: '★ READY ★', readyHint: 'Jump on the green ready board — everyone stand for 3s to auto-start', readyGo: 'Everyone ready, starting…',
+        trust: 'Trust', trustDone: 'Head through the door together', trustSeer: 'You are the Seer: cross first, stand firm, send ✓', trustBlind: 'You are Blind: wait for the Seer’s ✓, then walk',
+        jelly: 'Jelly', deaths: 'Deaths', times: '', stage: 'Stage', stageRecord: 'first/last entry recorded', statsArchived: 'Match stats archived',
+        tallGate: 'Tall Gate', rps: 'RPS', rock: 'Rock', paper: 'Paper', scissors: 'Scissors'
+      }
     };
     let lang = 'zh';
     const t = () => I18N[lang];
+    const roomDisplayName = (room) => room && room.nameKey ? t()[room.nameKey] + (room.nameSuffix || '') : (room ? room.name : '');
 
     // ---------- 2. Canvas Setup ----------
     const VW = 1000, VH = 562.5;
@@ -286,12 +326,12 @@
 
     // ---------- 4. Colors (6 Unique Jelly Colors, No Hats) ----------
     const PALETTE = [
-      { id: 'coral',  name: '珊瑚红', fill: '#FF8A7A', border: '#C95446' },
-      { id: 'sky',    name: '晴空蓝', fill: '#6EC5FF', border: '#3A89C9' },
-      { id: 'mint',   name: '薄荷绿', fill: '#4ADE80', border: '#15803D' },
-      { id: 'sun',    name: '柠檬黄', fill: '#FACC15', border: '#B45309' },
-      { id: 'grape',  name: '葡萄紫', fill: '#C084FC', border: '#7E22CE' },
-      { id: 'peach',  name: '蜜桃橙', fill: '#FB923C', border: '#C2410C' }
+      { id: 'coral',  name: { zh: '珊瑚红', en: 'Coral Red' }, fill: '#FF8A7A', border: '#C95446' },
+      { id: 'sky',    name: { zh: '晴空蓝', en: 'Sky Blue' }, fill: '#6EC5FF', border: '#3A89C9' },
+      { id: 'mint',   name: { zh: '薄荷绿', en: 'Mint Green' }, fill: '#4ADE80', border: '#15803D' },
+      { id: 'sun',    name: { zh: '柠檬黄', en: 'Lemon Yellow' }, fill: '#FACC15', border: '#B45309' },
+      { id: 'grape',  name: { zh: '葡萄紫', en: 'Grape Purple' }, fill: '#C084FC', border: '#7E22CE' },
+      { id: 'peach',  name: { zh: '蜜桃橙', en: 'Peach Orange' }, fill: '#FB923C', border: '#C2410C' }
     ];
 
     // ---------- 5. Multiplayer & Room Directory (MQTT Demo) ----------
@@ -330,11 +370,12 @@
       if (!client || !client.connected || !currentRoom || !isHost()) return;
       const aliveCount = occupiedSlotCount();
       const payload = {
-        id: currentRoom.id, name: currentRoom.name, maxPlayers: currentRoom.maxPlayers,
+        id: currentRoom.id, name: roomDisplayName(currentRoom), nameKey: currentRoom.nameKey || null, nameSuffix: currentRoom.nameSuffix || '', maxPlayers: currentRoom.maxPlayers,
         hasPwd: Boolean(currentRoom.pwd), pwd: currentRoom.pwd || '',
         players: Math.min(currentRoom.maxPlayers, aliveCount),
         inMatch, hostId: getHostId(), ts: Date.now()
       };
+      directory.set(currentRoom.id, payload); // local list reflects join/leave at once
       client.publish(DIR_TOPIC + '/' + currentRoom.id, JSON.stringify(payload), { retain: true, qos: 0 });
     }
 
@@ -344,10 +385,13 @@
         const hashRoom = (location.hash.match(/room=([a-zA-Z0-9_-]+)/) || [])[1];
         if (hashRoom) {
           document.getElementById('room-list-overlay').classList.add('hidden');
-          enterRoom({ id: hashRoom, name: '房间 ' + hashRoom.slice(0, 5), maxPlayers: 6, pwd: '', joinOrder: Date.now() });
+          enterRoom({ id: hashRoom, name: '', nameKey: 'roomPrefix', nameSuffix: hashRoom.slice(0, 5), maxPlayers: 6, pwd: '', joinOrder: Date.now() });
         }
       });
       client.on('message', (topicName, payload) => {
+        if (topicName.startsWith(DIR_TOPIC + '/') && !String(payload).trim()) {
+          directory.delete(topicName.slice(DIR_TOPIC.length + 1)); renderRoomList(); return;
+        }
         let d; try { d = JSON.parse(payload); } catch { return; }
         if (topicName.startsWith(DIR_TOPIC + '/')) {
           if (Date.now() - (d.ts || 0) < 45000) directory.set(d.id, d);
@@ -362,18 +406,18 @@
       const el = document.getElementById('room-list-body');
       const rooms = [...directory.values()].filter(r => Date.now() - r.ts < 35000);
       if (!rooms.length) {
-        el.innerHTML = '<div class="py-10 text-center text-xs text-[#8C8377]">暂无在线房间，点击右上角「新建房间」或「单人试玩」</div>';
+        el.innerHTML = `<div class="py-10 text-center text-xs text-[#8C8377]">${t().noRooms}</div>`;
         return;
       }
       el.innerHTML = rooms.map(r => `
         <div class="grid grid-cols-12 items-center px-3 py-2.5 text-xs sm:text-sm hover:bg-[#FAF7F2] rounded-xl">
-          <div class="col-span-5 font-bold text-[#3F3A34] truncate">${esc(r.name)}</div>
+          <div class="col-span-5 font-bold text-[#3F3A34] truncate">${esc(roomDisplayName(r))}</div>
           <div class="col-span-2 text-center font-bold text-[#6E665B]">${r.players}/${r.maxPlayers}</div>
-          <div class="col-span-2 text-center text-xs">${r.hasPwd ? '🔒 4位' : '公开'}</div>
+          <div class="col-span-2 text-center text-xs">${r.hasPwd ? t().pwd4 : t().open}</div>
           <div class="col-span-3 text-right">
             <button data-join="${r.id}" ${r.inMatch || r.players >= r.maxPlayers ? 'disabled' : ''}
               class="px-3 py-1 rounded-full text-xs font-bold ${r.inMatch || r.players >= r.maxPlayers ? 'bg-[#E7E1D6] text-[#8C8377]' : 'bg-[#FF8A7A] text-white hover:bg-[#F57463]'}">
-              ${r.inMatch ? '游戏中' : (r.players >= r.maxPlayers ? '已满' : '加入')}
+              ${r.inMatch ? t().inMatch : (r.players >= r.maxPlayers ? t().full : t().join)}
             </button>
           </div>
         </div>
@@ -388,7 +432,7 @@
             document.getElementById('pwd-modal').classList.remove('hidden');
           } else {
             document.getElementById('room-list-overlay').classList.add('hidden');
-            enterRoom({ id: r.id, name: r.name, maxPlayers: r.maxPlayers, pwd: '', joinOrder: Date.now() });
+            enterRoom({ id: r.id, name: r.name, nameKey: r.nameKey || null, nameSuffix: r.nameSuffix || '', maxPlayers: r.maxPlayers, pwd: '', joinOrder: Date.now() });
           }
         });
       });
@@ -421,8 +465,10 @@
 
     function leaveRoom() {
       if (!currentRoom) return;
+      const leavingId = currentRoom.id;
       publishRoom({ type: 'leave' }, 1); // explicit leave: free the slot immediately
-      if (isHost() && client && client.connected) client.publish(DIR_TOPIC + '/' + currentRoom.id, '', { retain: true, qos: 0 });
+      if (isHost() && client && client.connected) client.publish(DIR_TOPIC + '/' + leavingId, '', { retain: true, qos: 0 });
+      directory.delete(leavingId); // don't show our own room as still occupied
       if (client && client.connected && roomTopic) client.unsubscribe(roomTopic);
       currentRoom = null; roomTopic = null;
       roster.clear(); peers.clear(); inMatch = false;
@@ -430,6 +476,8 @@
       loadLevel(0, true);
       document.getElementById('color-picker-bar').classList.add('hidden');
       document.getElementById('btn-leave-room').classList.add('hidden');
+      document.getElementById('room-list-overlay').classList.remove('hidden');
+      renderRoomList();
       updateRoomUI(); updateHUD();
     }
 
@@ -448,13 +496,13 @@
         if (pid !== myId && !info.disconnectedAt) takenByOthers.add(info.colorIdx);
       }
       // State messages arrive ~16x/s; rebuilding the swatches that often eats clicks.
-      const sig = me.colorIdx + '|' + [...takenByOthers].sort().join(',');
+      const sig = lang + '|' + me.colorIdx + '|' + [...takenByOthers].sort().join(',');
       if (!force && sig === colorPickerSig && wrap.children.length) return;
       colorPickerSig = sig;
       wrap.innerHTML = PALETTE.map((col, idx) => {
         const taken = takenByOthers.has(idx);
         const active = me.colorIdx === idx;
-        return `<button data-cidx="${idx}" ${taken ? 'disabled' : ''} title="${col.name}"
+        return `<button data-cidx="${idx}" ${taken ? 'disabled' : ''} title="${col.name[lang]}"
           class="w-6 h-6 rounded-full border-2 ${active ? 'border-[#3F3A34] scale-110' : 'border-white'} ${taken ? 'opacity-25 cursor-not-allowed' : ''}"
           style="background:${col.fill}"></button>`;
       }).join('');
@@ -874,7 +922,7 @@
             { x: 0, y: 465, w: 1000, h: 120, color: '#EAE3D7' },
             { x: 560, y: 315, w: 420, h: 24, color: '#D7CFC0' }
           ],
-          morphGate: { x: 260, y: 365, w: 44, h: 100, mode: 'tall', label: '高个门' },
+          morphGate: { x: 260, y: 365, w: 44, h: 100, mode: 'tall', labelKey: 'tallGate' },
           door: { x: 895, y: 243, w: 54, h: 72, open: true }
         };
       } else if (n === 5) {
@@ -973,7 +1021,7 @@
         else if (now - p.lastEmoteTime < 140) return;
       }
       p.lastEmoteTime = now; p.lastEmoteKind = kind;
-      p.emote = { kind, emph, timer: emph ? 2.1 : 1.7 };
+      p.emote = { kind, emph: Boolean(emph), timer: 1.7 }; // bubble display only; trust safe window is separate (8s)
       if (kind === 1) Sound.emote1(); else if (kind === 2) Sound.emote2(); else Sound.emote3();
       if (currentLevel === 1 && levelState.trust) {
         const actorId = pid || (p.isMe ? myId : (p === aiBuddy ? 'ai' : null));
@@ -1257,9 +1305,9 @@
       const speed = p.transform === 'stretch' ? 310 : 260;
       const jumpVel = p.transform === 'tall' ? -630 : -510;
       const approach = (v, target, rate) => v + Math.max(-rate * dt, Math.min(rate * dt, target - v));
-      if (keys.left) { p.vx = approach(p.vx, -speed, p.onGround ? 2600 : 1700); p.facing = -1; }
-      else if (keys.right) { p.vx = approach(p.vx, speed, p.onGround ? 2600 : 1700); p.facing = 1; }
-      else if (p.onGround) p.vx = approach(p.vx, 0, 3200); // firm ground friction: stop in ~11px from full speed
+      if (keys.left) { p.vx = approach(p.vx, -speed, p.onGround ? (p.vx > 0 ? 5200 : 3000) : 1700); p.facing = -1; }
+      else if (keys.right) { p.vx = approach(p.vx, speed, p.onGround ? (p.vx < 0 ? 5200 : 3000) : 1700); p.facing = 1; }
+      else if (p.onGround) p.vx = approach(p.vx, 0, 5200); // firm ground friction: stop in ~6.5px from full speed
       else p.vx *= Math.pow(0.01, dt); // air keeps some drift so jumps stay controllable
       p.crouch = keys.down && p.onGround;
       if (keys.jump && p.onGround) { p.vy = jumpVel; p.onGround = false; p.squashX = 0.8; p.squashY = 1.25; Sound.jump(); }
@@ -1329,6 +1377,9 @@
         }
       }
 
+      for (const peer of peers.values()) {
+        if (peer.emote && (peer.emote.timer -= dt) <= 0) peer.emote = null; // remote bubbles expire too
+      }
       if (currentRoom) {
         updateAI(dt);
         updatePlayer(me, dt);
@@ -1399,7 +1450,10 @@
           publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}) });
         }
         dirTick += dt;
-        if (dirTick > 2.5) { dirTick = 0; publishDir(); updateRoomUI(); }
+        if (dirTick > 2.5) {
+          dirTick = 0; publishDir(); updateRoomUI();
+          if (!document.getElementById('room-list-overlay').classList.contains('hidden')) renderRoomList();
+        }
       }
       particles = particles.filter(pt => { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 320 * dt; pt.life -= dt; return pt.life > 0; });
       pulseRings = pulseRings.filter(r => { r.r += (r.maxR - r.r) * dt * 7; r.life -= dt; return r.life > 0; });
@@ -1409,10 +1463,10 @@
       const box = document.getElementById('stats-table');
       const rows = Object.keys(stats.deaths).map(pid => {
         const c = roster.get(pid)?.colorIdx ?? 0;
-        return `<div class="flex justify-between"><span>果冻 #${PALETTE[c].name}</span><span>死亡 ${stats.deaths[pid] || 0} 次</span></div>`;
+        return `<div class="flex justify-between"><span>${t().jelly} · ${PALETTE[c].name[lang]}</span><span>${t().deaths} ${stats.deaths[pid] || 0} ${t().times}</span></div>`;
       });
-      const stageLines = Object.keys(stats.firstEnter).map(k => `<div class="text-[11px] text-[#7B7267]">第 ${k} 关 · 首进/末进已记录</div>`);
-      box.innerHTML = rows.concat(stageLines).join('') || '<div>本局统计已归档</div>';
+      const stageLines = Object.keys(stats.firstEnter).map(k => `<div class="text-[11px] text-[#7B7267]">${lang === 'zh' ? `第 ${k} ${t().stage}` : `${t().stage} ${k}`} · ${t().stageRecord}</div>`);
+      box.innerHTML = rows.concat(stageLines).join('') || `<div>${t().statsArchived}</div>`;
     }
 
     // ---------- 11. Rendering + Fog Emote Edge Indicator ----------
@@ -1445,16 +1499,17 @@
     function drawEmoteBubble(p, bx, by) {
       if (!p.emote) return;
       const em = p.emote;
-      const pad = 22;
+      const scale = em.emph ? 1.5 : 1; // double-press: bubble and glyph grow
+      const pad = 22 * scale;
       const cx = Math.max(pad, Math.min(VW - pad, bx));
       const cy = Math.max(pad + 42, Math.min(VH - pad, by));
       ctx.save();
-      ctx.beginPath(); ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(cx, cy, 17 * scale, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF'; ctx.fill();
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.5 * scale;
       ctx.strokeStyle = em.kind === 1 ? '#22C55E' : em.kind === 2 ? '#EF4444' : '#F59E0B';
       ctx.stroke();
-      ctx.font = '700 17px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `700 ${17 * scale}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = ctx.strokeStyle;
       ctx.fillText(em.kind === 1 ? '✓' : em.kind === 2 ? '✕' : '?', cx, cy + 1);
       ctx.restore();
@@ -1478,9 +1533,9 @@
           ctx.lineWidth = 4; ctx.strokeStyle = '#15803D'; ctx.stroke();
           ctx.font = '700 19px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillStyle = '#14532D';
-          ctx.fillText('★ 准备板 ★', board.x + board.w / 2, board.y + board.h / 2 + 1);
+          ctx.fillText(t().readyBoard, board.x + board.w / 2, board.y + board.h / 2 + 1);
           ctx.font = '700 17px Fredoka, sans-serif'; ctx.fillStyle = '#3F3A34';
-          ctx.fillText(lobbyCountdown > 0 ? '全员到齐，马上开始…' : '跳上绿色准备板，全员站好 3 秒自动开始', VW * 0.5, board.y - 34);
+          ctx.fillText(lobbyCountdown > 0 ? t().readyGo : t().readyHint, VW * 0.5, board.y - 34);
           ctx.restore();
         }
         if (lobbyCountdown > 0) {
@@ -1551,7 +1606,7 @@
         ctx.fillStyle = '#EAE3D7'; ctx.fillRect(300, 46, 400, 16);
         ctx.fillStyle = '#EF4444'; ctx.fillRect(300, 46, 400 * (b.hp / b.maxHp), 16);
         ctx.font = '700 18px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#3F3A34';
-        ctx.fillText(`♥ ${b.hearts}  |  RPS ${Math.max(0, b.rpsTimer).toFixed(1)}s  |  ${b.bossRps}`, 500, 92);
+        ctx.fillText(`♥ ${b.hearts}  |  ${t().rps} ${Math.max(0, b.rpsTimer).toFixed(1)}s  |  ${t()[b.bossRps] || b.bossRps}`, 500, 92);
         for (const bub of b.bubbles) {
           ctx.beginPath(); ctx.arc(bub.x, bub.y, 16, 0, Math.PI * 2);
           ctx.fillStyle = bub.reflected ? '#4ADE80' : '#6EC5FF'; ctx.fill();
@@ -1580,14 +1635,17 @@
           ctx.save();
           if (gathered) {
             roundRect(gathered.x, gathered.y, gathered.w, gathered.h, 8);
-            ctx.fillStyle = 'rgba(201,168,124,0.92)'; ctx.fill();
-            ctx.lineWidth = 4; ctx.strokeStyle = '#7C5A36'; ctx.stroke();
+            ctx.fillStyle = 'rgba(180,130,80,0.98)'; ctx.fill();
+            ctx.lineWidth = 11; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+            ctx.lineWidth = 7; ctx.strokeStyle = '#4A2F18'; ctx.stroke();
+            ctx.fillStyle = '#FFE9C4'; ctx.fillRect(gathered.x + 4, gathered.y + 2, gathered.w - 8, 4);
           }
           if (target && trust.phase !== 'done') {
             roundRect(target.x, target.y, target.w, target.h, 8);
-            ctx.fillStyle = trust.safe ? 'rgba(74,222,128,0.92)' : 'rgba(253,230,138,0.55)'; ctx.fill();
-            ctx.lineWidth = 4; ctx.strokeStyle = trust.safe ? '#15803D' : '#D97706';
-            if (!trust.safe) ctx.setLineDash([9, 6]);
+            ctx.fillStyle = trust.safe ? 'rgba(74,222,128,0.98)' : 'rgba(253,224,71,0.88)'; ctx.fill();
+            ctx.lineWidth = 11; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+            ctx.lineWidth = 7; ctx.strokeStyle = trust.safe ? '#14532D' : '#92400E';
+            if (!trust.safe) ctx.setLineDash([12, 7]);
             ctx.stroke(); ctx.setLineDash([]);
             if (trust.safe) {
               ctx.fillStyle = '#E7E1D6'; ctx.fillRect(target.x, target.y - 14, target.w, 7);
@@ -1601,13 +1659,13 @@
         }
         // Role / progress HUD stays readable above fog.
         const roleText = trust.phase === 'done'
-          ? '一起进门'
+          ? t().trustDone
           : trust.seerId === myId
-            ? '你是千里眼：先到下一块板，站稳发 ✓'
-            : '你是盲人：等千里眼发 ✓ 再走';
+            ? t().trustSeer
+            : t().trustBlind;
         ctx.save();
         ctx.font = '700 17px Fredoka, sans-serif';
-        const label = `信任 ${Math.min(trust.round + 1, trust.crossings)}/${trust.crossings} · ${roleText}`;
+        const label = `${t().trust} ${Math.min(trust.round + 1, trust.crossings)}/${trust.crossings} · ${roleText}`;
         const labelW = Math.min(620, ctx.measureText(label).width + 34);
         roundRect((VW - labelW) / 2, 24, labelW, 38, 19);
         ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fill();
@@ -1630,21 +1688,56 @@
     function updateRoomUI() {
       const txt = document.getElementById('ui-room-text');
       const dot = document.getElementById('ui-dot');
-      if (txt) txt.textContent = currentRoom ? `${currentRoom.name} (${activeHumanCount()}/${currentRoom.maxPlayers})` : '大厅';
+      if (txt) txt.textContent = currentRoom ? `${roomDisplayName(currentRoom)} (${activeHumanCount()}/${currentRoom.maxPlayers})` : t().lobby;
+      const leaveTop = document.getElementById('btn-leave-top');
+      if (leaveTop) leaveTop.classList.toggle('hidden', !currentRoom);
       if (dot) dot.className = 'w-2 h-2 rounded-full shrink-0 ' + (currentRoom ? 'bg-[#4ADE80]' : 'bg-[#F59E0B]');
     }
 
     function updateHUD() {
       const tr = t();
-      document.getElementById('ui-title').textContent = tr.title;
-      document.getElementById('ui-level').textContent = String(currentLevel);
-      document.getElementById('ui-reset').textContent = tr.reset;
-      document.getElementById('ui-share').textContent = tr.share;
-      document.getElementById('ui-move').textContent = tr.move;
-      document.getElementById('ui-jump').textContent = tr.jump;
-      document.getElementById('vic-title').textContent = tr.vicTitle;
-      document.getElementById('vic-sub').textContent = tr.vicSub;
-      document.getElementById('btn-play-again').textContent = tr.playAgain;
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.title = tr.title;
+      const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setText('ui-title', tr.title);
+      setText('ui-level', String(currentLevel));
+      setText('ui-reset', tr.reset);
+      setText('ui-share', tr.share);
+      setText('ui-move', tr.move);
+      setText('ui-jump', tr.jump);
+      setText('ui-space', tr.space);
+      setText('ui-demo-tag', tr.demoTag);
+      setText('ui-leave-top', tr.leaveRoom);
+      setText('ui-lobby-title', tr.title);
+      setText('ui-lobby-sub', tr.lobbySub);
+      setText('ui-create-room', tr.createRoom);
+      setText('ui-solo', tr.solo);
+      setText('ui-leave-room', tr.leaveRoom);
+      setText('ui-col-room', tr.colRoom);
+      setText('ui-col-players', tr.colPlayers);
+      setText('ui-col-pwd', tr.colPwd);
+      setText('ui-col-action', tr.colAction);
+      setText('ui-syncing', tr.syncing);
+      setText('ui-create-title', tr.createTitle);
+      setText('ui-room-name-label', tr.roomNameLabel);
+      setText('ui-max-label', tr.maxLabel);
+      setText('ui-pwd-label', tr.pwdLabel);
+      setText('ui-cancel-create', tr.cancel);
+      setText('ui-confirm-create', tr.createEnter);
+      setText('ui-pwd-title', tr.pwdTitle);
+      setText('ui-pwd-cancel', tr.cancel);
+      setText('ui-pwd-ok', tr.enter);
+      setText('ui-color-label', tr.colorLabel);
+      setText('vic-title', tr.vicTitle);
+      setText('vic-sub', tr.vicSub);
+      setText('btn-play-again', tr.playAgain);
+      for (let n = 2; n <= 6; n++) setText('ui-opt-' + n, `${n} ${tr.playersUnit}`);
+      const nameInp = document.getElementById('inp-room-name'); if (nameInp) nameInp.placeholder = tr.roomNamePh;
+      const pwdInp = document.getElementById('inp-room-pwd'); if (pwdInp) pwdInp.placeholder = tr.pwdPh;
+      document.getElementById('btn-room').title = tr.roomBtnTitle;
+      document.getElementById('btn-mute').title = tr.muteTitle;
+      buildColorPicker();
+      if (directory.size || (client && client.connected)) renderRoomList();
       updateRoomUI();
 
       // Disable level jump pills during active match (no mid-match join/skip)
@@ -1661,42 +1754,44 @@
       renderRoomList();
     });
     document.getElementById('btn-leave-room').addEventListener('click', () => leaveRoom());
+    document.getElementById('btn-leave-top').addEventListener('click', () => leaveRoom());
     window.addEventListener('pagehide', () => { if (currentRoom) publishRoom({ type: 'leave' }, 1); });
     document.getElementById('btn-open-create').addEventListener('click', () => document.getElementById('create-room-modal').classList.remove('hidden'));
     document.getElementById('btn-cancel-create').addEventListener('click', () => document.getElementById('create-room-modal').classList.add('hidden'));
     document.getElementById('btn-confirm-create').addEventListener('click', () => {
-      const name = (document.getElementById('inp-room-name').value || '').trim() || '快乐果冻房';
+      const rawName = (document.getElementById('inp-room-name').value || '').trim();
+      const name = rawName || t().defaultRoom;
       const maxPlayers = Math.max(2, Math.min(6, Number(document.getElementById('sel-room-max').value) || 4));
       const pwdRaw = (document.getElementById('inp-room-pwd').value || '').trim();
       const pwd = /^\d{4}$/.test(pwdRaw) ? pwdRaw : '';
       const id = 'r_' + Math.random().toString(36).slice(2, 9);
       document.getElementById('create-room-modal').classList.add('hidden');
       document.getElementById('room-list-overlay').classList.add('hidden');
-      enterRoom({ id, name, maxPlayers, pwd, joinOrder: Date.now() });
+      enterRoom({ id, name, nameKey: rawName ? null : 'defaultRoom', maxPlayers, pwd, joinOrder: Date.now() });
     });
     document.getElementById('btn-quick-solo').addEventListener('click', () => {
       document.getElementById('room-list-overlay').classList.add('hidden');
-      enterRoom({ id: 'solo_' + Math.random().toString(36).slice(2, 7), name: '单人试玩房', maxPlayers: 6, pwd: '', joinOrder: Date.now() });
+      enterRoom({ id: 'solo_' + Math.random().toString(36).slice(2, 7), name: t().soloRoom, nameKey: 'soloRoom', maxPlayers: 6, pwd: '', joinOrder: Date.now() });
     });
     document.getElementById('btn-pwd-cancel').addEventListener('click', () => { pendingJoinRoom = null; document.getElementById('pwd-modal').classList.add('hidden'); });
     document.getElementById('btn-pwd-ok').addEventListener('click', () => {
       const val = (document.getElementById('inp-join-pwd').value || '').trim();
-      if (!pendingJoinRoom || val !== pendingJoinRoom.pwd) { showToast('密码错误'); return; }
+      if (!pendingJoinRoom || val !== pendingJoinRoom.pwd) { showToast(t().wrongPwd); return; }
       const r = pendingJoinRoom; pendingJoinRoom = null;
       document.getElementById('pwd-modal').classList.add('hidden');
       document.getElementById('room-list-overlay').classList.add('hidden');
-      enterRoom({ id: r.id, name: r.name, maxPlayers: r.maxPlayers, pwd: r.pwd, joinOrder: Date.now() });
+      enterRoom({ id: r.id, name: r.name, nameKey: r.nameKey || null, nameSuffix: r.nameSuffix || '', maxPlayers: r.maxPlayers, pwd: r.pwd, joinOrder: Date.now() });
     });
 
     document.querySelectorAll('.lvl-pill').forEach(btn => btn.addEventListener('click', () => {
       if (inMatch) return;
-      if (currentRoom && !isHost()) { showToast('只有房主能选关 · 全员站上准备板自动开始'); return; }
+      if (currentRoom && !isHost()) { showToast(t().hostOnlyLevel); return; }
       loadLevel(Number(btn.dataset.goto));
     }));
     document.getElementById('btn-lang').addEventListener('click', () => { lang = lang === 'zh' ? 'en' : 'zh'; updateHUD(); });
     document.getElementById('btn-mute').addEventListener('click', (e) => { muted = !muted; e.currentTarget.textContent = muted ? '🔇' : '🔊'; });
     document.getElementById('btn-reset').addEventListener('click', () => {
-      if (currentRoom && !isHost()) { showToast('只有房主能重开这一关'); return; }
+      if (currentRoom && !isHost()) { showToast(t().hostOnlyReset); return; }
       loadLevel(currentLevel);
     });
     document.getElementById('btn-play-again').addEventListener('click', () => document.getElementById('victory-overlay').classList.add('hidden'));
