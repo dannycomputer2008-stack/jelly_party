@@ -455,7 +455,7 @@
       stats = { deaths: { [myId]: 0 }, firstEnter: {}, lastEnter: {} };
       consecutiveFails = 0;
       inMatch = false;
-      if (client && client.connected) client.subscribe(roomTopic, { qos: 1 });
+      if (client && client.connected) client.subscribe(roomTopic, { qos: 1 }, () => publishRoom({ type: 'hello', colorIdx: me.colorIdx, joinOrder: roster.get(myId)?.joinOrder }, 1));
       loadLevel(0, true);
       buildColorPicker(true);
       publishRoom({ type: 'hello', colorIdx: cIdx, joinOrder: roster.get(myId).joinOrder }, 1);
@@ -542,9 +542,10 @@
     }
 
     function onlineHumanCount() {
-      let n = 0;
-      for (const [pid, info] of roster.entries()) if (pid === myId || !info.disconnectedAt) n++;
-      return Math.max(1, Math.min(6, n));
+      const ids = new Set([myId]);
+      for (const [pid, info] of roster.entries()) if (!info.disconnectedAt) ids.add(pid);
+      for (const pid of peers.keys()) if (!roster.get(pid)?.disconnectedAt) ids.add(pid);
+      return Math.max(1, Math.min(6, ids.size));
     }
     function activeHumanCount() { return onlineHumanCount(); }
     function occupiedSlotCount() {
@@ -773,8 +774,8 @@
         colorIdx: d.colorIdx ?? (prev ? prev.colorIdx : 1),
         lastSeen: now,
         disconnectedAt: null,
-        joinOrder: prev ? prev.joinOrder : (d.joinOrder || now),
-        ready: d.ready ?? false
+        joinOrder: prev ? prev.joinOrder : (d.joinOrder || Date.now()),
+        ready: d.ready ?? (prev ? prev.ready : false)
       });
       if (!peers.has(d.from)) {
         const p = createPlayer(false, roster.get(d.from).colorIdx);
@@ -783,6 +784,8 @@
       const p = peers.get(d.from);
       p.lastSeen = now;
       if (d.colorIdx !== undefined) applyColorToPlayer(p, d.colorIdx);
+      if (isNewPeer) { buildColorPicker(); updateRoomUI(); if (isHost()) publishDir(); } // count the newcomer at once, whatever their first message type
+      if (d.type === 'hello' && !d.reply) publishRoom({ type: 'hello', reply: true, colorIdx: me.colorIdx, joinOrder: roster.get(myId)?.joinOrder }, 1);
 
       if (d.type === 'color') { buildColorPicker(); updateRoomUI(); return; }
       if (d.type === 'emote') { triggerEmote(p, d.kind, d.emph, true, d.from); return; }
@@ -1502,7 +1505,9 @@
       const scale = em.emph ? 1.5 : 1; // double-press: bubble and glyph grow
       const pad = 22 * scale;
       const cx = Math.max(pad, Math.min(VW - pad, bx));
-      const cy = Math.max(pad + 42, Math.min(VH - pad, by));
+      // Anchor the bubble's bottom edge: by is the normal-size center, so the
+      // bottom (by + 17) stays fixed and growth goes up/sideways only.
+      const cy = by + 17 - 17 * scale;
       ctx.save();
       ctx.beginPath(); ctx.arc(cx, cy, 17 * scale, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF'; ctx.fill();
