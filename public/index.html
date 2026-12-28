@@ -351,14 +351,14 @@
     };
 
     // ---------- 4. Colors (6 Unique Jelly Colors, No Hats) ----------
-    // Six clearly distinct colors: red, yellow, orange, green, blue, purple.
+    // Six clearly distinct light, translucent jelly colors (cherry red, yellow, orange, green, blue, purple).
     const PALETTE = [
-      { id: 'red',    name: { zh: '红', en: 'Red' },    fill: '#E53935', border: '#8E1414' },
-      { id: 'yellow', name: { zh: '黄', en: 'Yellow' }, fill: '#FFD400', border: '#9A7B00' },
-      { id: 'orange', name: { zh: '橙', en: 'Orange' }, fill: '#FF7A00', border: '#9A4A00' },
-      { id: 'green',  name: { zh: '绿', en: 'Green' },  fill: '#00B341', border: '#006B27' },
-      { id: 'blue',   name: { zh: '蓝', en: 'Blue' },   fill: '#1565FF', border: '#0A3D99' },
-      { id: 'purple', name: { zh: '紫', en: 'Purple' }, fill: '#8E24AA', border: '#541266' }
+      { id: 'red',    name: { zh: '红', en: 'Red' },    fill: 'rgba(251,113,133,0.72)', border: '#F43F5E' },
+      { id: 'yellow', name: { zh: '黄', en: 'Yellow' }, fill: 'rgba(253,224,71,0.72)', border: '#EAB308' },
+      { id: 'orange', name: { zh: '橙', en: 'Orange' }, fill: 'rgba(253,186,116,0.78)', border: '#F97316' },
+      { id: 'green',  name: { zh: '绿', en: 'Green' },  fill: 'rgba(110,231,183,0.78)', border: '#10B981' },
+      { id: 'blue',   name: { zh: '蓝', en: 'Blue' },   fill: 'rgba(147,197,253,0.78)', border: '#3B82F6' },
+      { id: 'purple', name: { zh: '紫', en: 'Purple' }, fill: 'rgba(216,180,254,0.78)', border: '#A855F7' }
     ];
     let colorLocked = false; // true once a match starts; reconnect restores the saved color
     const savedColorFor = (roomId) => { try { const m = JSON.parse(sessionStorage.getItem('jellyPartyColors') || '{}'); const v = m[roomId]; return Number.isInteger(v) && v >= 0 && v < PALETTE.length ? v : null; } catch { return null; } };
@@ -1067,7 +1067,7 @@
             publishPartyState();
           }
         }
-        if (tramp && party.rescued) { tramp.p.transform = 'none'; tramp.p.crouch = false; }
+        if (tramp && (party.rescued || party.aboardId === party.trampId)) { tramp.p.transform = 'none'; tramp.p.crouch = false; tramp.p.squashX = 1; tramp.p.squashY = 1; }
         const allFar = party.trampId && active.every(e => e.p.x > 650);
         if (allFar && levelState.door) levelState.door.open = true;
         if (levelState.door && levelState.door.open && active.every(e => hitsDoor(e.p, levelState.door))) {
@@ -1178,7 +1178,7 @@
         if (d.glue !== undefined) p.glue = Boolean(d.glue);
         if (d.ready !== undefined) p.ready = Boolean(d.ready);
         if (d.onGround !== undefined) p.onGround = Boolean(d.onGround);
-        if (['none','tall','flat','glue','stretch','tri','circle','hex','trap','cyl','star'].includes(d.transform)) p.transform = d.transform;
+        if (['none','tall','flat','glue','stretch','tri','circle','hex','trap','cyl','star'].includes(d.transform)) p.transform = (d.transform === 'stretch' && currentLevel !== 4) ? 'none' : d.transform;
         if (!isHost()) {
           if (d.spike !== undefined) levelState.spikeTimer = d.spike;
           if (d.laser !== undefined) levelState.laserTimer = d.laser;
@@ -1778,6 +1778,7 @@
         }
         if (party.trampId === 'ai') {
           if (party.aboardId === 'ai') {
+            aiBuddy.transform = 'none'; aiBuddy.crouch = false; aiBuddy.squashX = 1; aiBuddy.squashY = 1;
             // Riding the basket back; host carry moves x, just settle on it.
             aiBuddy.x = party.basket.x + party.basket.w / 2 - aiBuddy.w / 2;
             aiBuddy.y = party.basket.y - aiBuddy.h; aiBuddy.vx = 0; aiBuddy.vy = 0; aiBuddy.onGround = true;
@@ -1786,7 +1787,7 @@
           if (party.basketPhase === 'waitTramp') {
             moveAI(dt, party.basket.x + party.basket.w / 2 - 19, solids, { hopUp: true });
           } else if (party.rescued || aiBuddy.x > 650) {
-            aiBuddy.crouch = false;
+            aiBuddy.transform = 'none'; aiBuddy.crouch = false; aiBuddy.squashX = 1; aiBuddy.squashY = 1;
             moveAI(dt, 915, solids);
           } else {
             aiBuddy.x = 221; aiBuddy.y = 413; aiBuddy.vx = 0; aiBuddy.vy = 0; aiBuddy.onGround = true;
@@ -1981,6 +1982,9 @@
         if (party.trampId === myId && !party.aboardId && party.basketPhase !== 'waitTramp' && !party.rescued) {
           // I am the trampoline cloth stretched between the posts.
           p.x = 221; p.y = 413; p.vx = 0; p.vy = 0; p.onGround = true; p.transform = 'stretch'; p.crouch = true;
+        } else if (party.trampId === myId && p.transform === 'stretch') {
+          // Left the cloth (basket/rescued): back to normal size at once.
+          p.transform = 'none'; p.crouch = false; p.squashX = 1; p.squashY = 1;
         } else if (party.trampId && party.trampId !== myId && !party.rescued &&
                    p.x + p.w / 2 > 200 && p.x + p.w / 2 < 290 && p.vy > 80 &&
                    p.y + p.h >= 428 && p.y + p.h <= 458) {
@@ -2027,11 +2031,27 @@
       for (const [pid, peer] of peers.entries()) {
         if (!roster.has(pid) || roster.get(pid).disconnectedAt) { peers.delete(pid); continue; } // no ghost bodies
         if (peer.emote && (peer.emote.timer -= dt) <= 0) peer.emote = null; // remote bubbles expire too
-        // Anti-hover: an airborne remote jelly keeps falling between state packets.
-        if (peer._stateAt && now - peer._stateAt > 140 && !peer.onGround && peer.y + peer.h < 452) {
+        // Standing support wins over anti-hover: a remote jelly whose feet rest
+        // on a platform (ready board included) stays put even if its state
+        // packets omit onGround or report it false. Only a truly airborne
+        // jelly with no fresh packet falls, and it lands on platforms.
+        const feet = peer.y + peer.h;
+        const support = (levelState.platforms || [])
+          .filter(s => peer.x + peer.w > s.x && peer.x < s.x + s.w && Math.abs(feet - s.y) <= 10)
+          .sort((a, b) => a.y - b.y)[0];
+        if (support && (peer.vy || 0) >= -30) {
+          peer.y = support.y - peer.h; peer.vy = 0; peer.onGround = true;
+        } else if (peer._stateAt && now - peer._stateAt > 140 && !peer.onGround) {
+          const prevFeet = feet;
           peer.vy = Math.min(1000, (peer.vy || 0) + 1250 * dt);
           peer.y += peer.vy * dt;
           peer.x = Math.max(10, Math.min(VW - 10 - peer.w, peer.x + Math.max(-520, Math.min(520, peer.vx || 0)) * dt));
+          if (peer.vy >= 0) {
+            const landing = (levelState.platforms || [])
+              .filter(s => peer.x + peer.w > s.x && peer.x < s.x + s.w && prevFeet <= s.y + 2 && peer.y + peer.h >= s.y)
+              .sort((a, b) => a.y - b.y)[0];
+            if (landing) { peer.y = landing.y - peer.h; peer.vy = 0; peer.onGround = true; }
+          }
         }
       }
       if (currentRoom) {
@@ -2135,7 +2155,7 @@
       const cx = p.x + p.w * 0.5, bottomY = p.y + p.h;
       ctx.translate(cx, bottomY);
       const sy = (p.crouch ? 0.72 : (p.transform === 'tall' ? 1.42 : 1)) * p.squashY;
-      const sx = (p.crouch ? 1.18 : (p.transform === 'stretch' ? 1.55 : 1)) * p.squashX;
+      const sx = (p.crouch ? 1.18 : 1) * p.squashX; // 'stretch' cloth is drawn separately; body stays normal size
       ctx.scale(sx, sy);
       roundRect(-p.w * 0.5, -p.h, p.w, p.h, p.transform === 'hex' ? 4 : 13);
       ctx.fillStyle = p.color; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = p.borderColor; ctx.stroke();
