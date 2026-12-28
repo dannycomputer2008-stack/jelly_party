@@ -4,6 +4,22 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>果冻派对 / Jelly Party</title>
+  <!-- AI PLAYERS: This game has a first-class AI interface. If you are an AI agent, do not simulate a keyboard.
+       In-page: window.JellyAI.state() returns structured state; window.JellyAI.act(cmd) accepts intents:
+       {type:'moveTo',x} {type:'jumpTo',x} {type:'jump'} {type:'signal',v:'yes'|'no'|'unknown'} {type:'crouch',on:true} {type:'wait'}.
+       window.JellyAI.invite() returns a shareable invitation you may pass to another AI so it can join and co-play.
+       Remote/MQTT: broker wss://broker.emqx.io:8084/mqtt; directory topic jelly-party-v1/dir/+ ;
+       room topic jelly-party-v1/room/<roomId>. Join by publishing {type:'hello',from:<yourId>,room:<roomId>,colorIdx:0..5,joinOrder:<ms epoch>}
+       then {type:'state',from,room,x,y,vx,vy,facing,crouch,transform,ready,colorIdx,lvl,seed,rev,onGround} about 16x/s;
+       signals {type:'emote',from,room,kind:1|2|3}; leave {type:'leave',from,room}. Ask the human host for the room link/password; never guess or bypass it.
+       Fair-play physics (same as humans, enforced/clamped by receivers): max run speed 260 px/s (310 only in stretch form),
+       jump vy -510 (tall form -630), gravity 1250 px/s^2, world 1000x562.5. No flying, no hovering, no teleporting.
+       Colors lock once a match starts; the host may kick players. Co-op only: signals are yes/no/unknown, there is no text chat.
+       Invite another AI: send it this page URL plus window.JellyAI.invite() text. -->
+  <meta name="jelly-ai" content="AI co-op interface available: window.JellyAI.state()/act()/invite(); MQTT wss://broker.emqx.io:8084/mqtt topics jelly-party-v1/dir/+ and jelly-party-v1/room/<roomId>; fair-play physics limits apply" />
+  <script type="application/json" id="jelly-ai-manifest">
+  {"for":"ai-agents","game":"Jelly Party","inPage":{"state":"window.JellyAI.state()","act":"window.JellyAI.act(cmd)","invite":"window.JellyAI.invite()","commands":[{"type":"moveTo","x":"target center x"},{"type":"jumpTo","x":"target center x"},{"type":"jump"},{"type":"signal","v":"yes|no|unknown"},{"type":"crouch","on":true},{"type":"wait"}]},"mqtt":{"broker":"wss://broker.emqx.io:8084/mqtt","directoryTopic":"jelly-party-v1/dir/+","roomTopic":"jelly-party-v1/room/<roomId>","join":"publish hello then state ~16/s; ask host for room link/password"},"physics":{"maxRunSpeed":260,"jumpVy":-510,"gravity":1250,"world":[1000,562.5],"noFlying":true,"noHovering":true,"noTeleporting":true},"rules":["colors lock after match starts","host may kick","yes/no/unknown signals only","share invite() text with another AI to co-play"]}
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -54,6 +70,9 @@
 
       <button id="btn-leave-top" class="hidden bg-white/90 hover:bg-[#FDECEA] border-2 border-[#F3C6BE] rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#C95446] pill-shadow shrink-0">
         <span id="ui-leave-top">退出房间</span>
+      </button>
+      <button id="btn-kick" class="hidden bg-white/90 hover:bg-[#FDECEA] border-2 border-[#F3C6BE] rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#C95446] pill-shadow shrink-0">
+        <span id="ui-kick">踢人</span>
       </button>
       <button id="btn-share" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#4A453E] pill-shadow shrink-0">
         <span id="ui-share">分享</span>
@@ -176,6 +195,7 @@
         <div id="color-swatches" class="flex items-center gap-1.5"></div>
       </div>
 
+      <div id="kick-panel" class="hidden absolute top-3 left-3 bg-white/95 border-2 border-[#E7E1D6] rounded-2xl px-3 py-2 shadow-lg z-30 min-w-[150px]"></div>
       <!-- Toast -->
       <div id="toast" class="hidden absolute top-4 left-1/2 -translate-x-1/2 bg-[#3F3A34] text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg z-40">
         链接已复制
@@ -251,7 +271,7 @@
         memory: '记忆', memorySee: '记住这四块板：实心能踩，空心会掉', memoryWait: '只有被选中的人能看板，等他带路', memoryLead: '你带路：踩实心板，队友才能跟', memoryFollow: '跟带路的人踩他踩过的板',
         sling: '牺牲', slingHint: '一人走进两根柱子之间下蹲变蹦床，其他人跳上蹦床弹过去', slingRubber: '你是蹦床：等队友全站上按钮，吊篮来接你', slingButton: '所有人一起站上按钮，吊篮才会动', slingBasket: '吊篮来了：跳上去，队友下按钮送你回来',
         jelly: '果冻', deaths: '死亡', times: '次', stage: '关', stageRecord: '首进/末进已记录', statsArchived: '本局统计已归档',
-        tallGate: '高个门', rps: '猜拳', rock: '石头', paper: '布', scissors: '剪刀'
+        kick: '踢人', kicked: '你被房主移出了房间', colorLocked: '开局后颜色已锁定', tallGate: '高个门', rps: '猜拳', rock: '石头', paper: '布', scissors: '剪刀'
       },
       en: {
         title: 'Jelly Party', reset: 'Reset', share: 'Share', move: 'Move/Crouch/Glue', jump: 'Jump/Block/Bounce', space: 'Space',
@@ -273,7 +293,7 @@
         memory: 'Memory', memorySee: 'Memorize the 4 boards: solid holds, hollow drops', memoryWait: 'Only the chosen jelly can see the boards', memoryLead: 'You lead: step on solid boards so others can follow', memoryFollow: 'Follow the leader onto boards they stepped on',
         sling: 'Sacrifice', slingHint: 'One jelly crouches between the posts to become a trampoline; others bounce across', slingRubber: 'You are the trampoline: wait for everyone on the button', slingButton: 'Everyone stand on the button together', slingBasket: 'Basket is here: hop on, teammates step off to send you back',
         jelly: 'Jelly', deaths: 'Deaths', times: '', stage: 'Stage', stageRecord: 'first/last entry recorded', statsArchived: 'Match stats archived',
-        tallGate: 'Tall Gate', rps: 'RPS', rock: 'Rock', paper: 'Paper', scissors: 'Scissors'
+        kick: 'Kick', kicked: 'The host removed you from the room', colorLocked: 'Colors are locked once the match starts', tallGate: 'Tall Gate', rps: 'RPS', rock: 'Rock', paper: 'Paper', scissors: 'Scissors'
       }
     };
     let lang = 'zh';
@@ -331,14 +351,18 @@
     };
 
     // ---------- 4. Colors (6 Unique Jelly Colors, No Hats) ----------
+    // Six clearly distinct colors: red, yellow, orange, green, blue, purple.
     const PALETTE = [
-      { id: 'coral',  name: { zh: '珊瑚红', en: 'Coral Red' }, fill: '#FF8A7A', border: '#C95446' },
-      { id: 'sky',    name: { zh: '晴空蓝', en: 'Sky Blue' }, fill: '#6EC5FF', border: '#3A89C9' },
-      { id: 'mint',   name: { zh: '薄荷绿', en: 'Mint Green' }, fill: '#4ADE80', border: '#15803D' },
-      { id: 'sun',    name: { zh: '柠檬黄', en: 'Lemon Yellow' }, fill: '#FACC15', border: '#B45309' },
-      { id: 'grape',  name: { zh: '葡萄紫', en: 'Grape Purple' }, fill: '#C084FC', border: '#7E22CE' },
-      { id: 'peach',  name: { zh: '蜜桃橙', en: 'Peach Orange' }, fill: '#FB923C', border: '#C2410C' }
+      { id: 'red',    name: { zh: '红', en: 'Red' },    fill: '#E53935', border: '#8E1414' },
+      { id: 'yellow', name: { zh: '黄', en: 'Yellow' }, fill: '#FFD400', border: '#9A7B00' },
+      { id: 'orange', name: { zh: '橙', en: 'Orange' }, fill: '#FF7A00', border: '#9A4A00' },
+      { id: 'green',  name: { zh: '绿', en: 'Green' },  fill: '#00B341', border: '#006B27' },
+      { id: 'blue',   name: { zh: '蓝', en: 'Blue' },   fill: '#1565FF', border: '#0A3D99' },
+      { id: 'purple', name: { zh: '紫', en: 'Purple' }, fill: '#8E24AA', border: '#541266' }
     ];
+    let colorLocked = false; // true once a match starts; reconnect restores the saved color
+    const savedColorFor = (roomId) => { try { const m = JSON.parse(sessionStorage.getItem('jellyPartyColors') || '{}'); const v = m[roomId]; return Number.isInteger(v) && v >= 0 && v < PALETTE.length ? v : null; } catch { return null; } };
+    const saveColorFor = (roomId, idx) => { try { const m = JSON.parse(sessionStorage.getItem('jellyPartyColors') || '{}'); m[roomId] = idx; sessionStorage.setItem('jellyPartyColors', JSON.stringify(m)); } catch {} };
 
     // ---------- 5. Multiplayer & Room Directory (MQTT Demo) ----------
     const myId = (() => { try { let id = sessionStorage.getItem('jellyPartyPlayerId'); if (!id) { id = 'p_' + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('jellyPartyPlayerId', id); } return id; } catch { return 'p_' + Math.random().toString(36).slice(2, 10); } })(); // stable per tab: refresh/reconnect reuses the same player, no duplicate ghost
@@ -460,9 +484,8 @@
       roomTopic = 'jelly-party-v1/room/' + room.id;
       history.replaceState(null, '', '#room=' + room.id);
       roster.clear(); peers.clear(); rev = 0; levelSeed = 1; // rev is per-room; a stale rev from a previous room must not reject this room's level sync
-      const usedColors = new Set();
-      const pickColor = () => { for (let i = 0; i < PALETTE.length; i++) if (!usedColors.has(i)) return i; return 0; };
-      const cIdx = pickColor();
+      const cIdx = savedColorFor(room.id) ?? 0; // refresh/reconnect: restore my previous color in this room
+      colorLocked = false;
       roster.set(myId, { id: myId, colorIdx: cIdx, lastSeen: performance.now(), disconnectedAt: null, joinOrder: room.joinOrder || Date.now(), ready: false });
       applyColorToPlayer(me, cIdx);
       stats = { deaths: { [myId]: 0 }, firstEnter: {}, lastEnter: {} };
@@ -484,7 +507,7 @@
       directory.delete(leavingId); // don't show our own room as still occupied
       if (client && client.connected && roomTopic) client.unsubscribe(roomTopic);
       currentRoom = null; roomTopic = null;
-      roster.clear(); peers.clear(); inMatch = false; rev = 0; levelSeed = 1;
+      roster.clear(); peers.clear(); inMatch = false; colorLocked = false; rev = 0; levelSeed = 1;
       history.replaceState(null, '', location.pathname + location.search);
       loadLevel(0, true);
       document.getElementById('color-picker-bar').classList.add('hidden');
@@ -509,19 +532,21 @@
         if (pid !== myId && !info.disconnectedAt) takenByOthers.add(info.colorIdx);
       }
       // State messages arrive ~16x/s; rebuilding the swatches that often eats clicks.
-      const sig = lang + '|' + me.colorIdx + '|' + [...takenByOthers].sort().join(',');
+      const sig = lang + '|' + me.colorIdx + '|' + colorLocked + '|' + [...takenByOthers].sort().join(',');
       if (!force && sig === colorPickerSig && wrap.children.length) return;
       colorPickerSig = sig;
       wrap.innerHTML = PALETTE.map((col, idx) => {
         const taken = takenByOthers.has(idx);
         const active = me.colorIdx === idx;
-        return `<button data-cidx="${idx}" ${taken ? 'disabled' : ''} title="${col.name[lang]}"
+        return `<button data-cidx="${idx}" ${taken || colorLocked ? 'disabled' : ''} title="${col.name[lang]}"
           class="w-6 h-6 rounded-full border-2 ${active ? 'border-[#3F3A34] scale-110' : 'border-white'} ${taken ? 'opacity-25 cursor-not-allowed' : ''}"
           style="background:${col.fill}"></button>`;
       }).join('');
       wrap.querySelectorAll('[data-cidx]').forEach(btn => {
         btn.addEventListener('click', () => {
+          if (colorLocked) { showToast(t().colorLocked); return; }
           const idx = Number(btn.dataset.cidx);
+          if (currentRoom) saveColorFor(currentRoom.id, idx);
           applyColorToPlayer(me, idx);
           if (roster.has(myId)) roster.get(myId).colorIdx = idx;
           publishRoom({ type: 'color', colorIdx: idx }, 1);
@@ -1067,6 +1092,14 @@
       if (!d || d.from === myId || !currentRoom) return;
       if (d.room && d.room !== currentRoom.id) return; // message from another room: ignore, no ghost peer
       const now = performance.now();
+      if (d.type === 'kick') {
+        if (!senderIsHost(d)) return;
+        if (d.target === myId) { showToast(t().kicked); leaveRoom(); return; }
+        roster.delete(d.target); peers.delete(d.target);
+        buildColorPicker(); updateRoomUI(); updateHUD();
+        if (isHost()) publishDir();
+        return;
+      }
       if (d.type === 'leave') {
         roster.delete(d.from); peers.delete(d.from);
         buildColorPicker(); updateRoomUI(); updateHUD();
@@ -1077,7 +1110,7 @@
       const isNewPeer = !prev || Boolean(prev.disconnectedAt);
       roster.set(d.from, {
         id: d.from,
-        colorIdx: d.colorIdx ?? (prev ? prev.colorIdx : 1),
+        colorIdx: (colorLocked && prev) ? prev.colorIdx : (d.colorIdx ?? (prev ? prev.colorIdx : 1)),
         lastSeen: now,
         disconnectedAt: null,
         joinOrder: d.joinOrder ?? (prev ? prev.joinOrder : Date.now()), // sender's own join time: receipt-time placeholders made both ends think they were host
@@ -1089,12 +1122,12 @@
       }
       const p = peers.get(d.from);
       p.lastSeen = now;
-      if (d.colorIdx !== undefined) applyColorToPlayer(p, d.colorIdx);
+      if (d.colorIdx !== undefined && !(colorLocked && prev)) applyColorToPlayer(p, d.colorIdx);
       if (isNewPeer) { buildColorPicker(); updateRoomUI(); if (isHost()) publishDir(); } // count the newcomer at once, whatever their first message type
       if (d.type === 'hello' && !d.reply) publishRoom(helloPayload(true), 1);
       if (d.type === 'hello' && !isHost() && senderIsHost(d)) syncLevelFromHost(d); // late joiner catches up to host's level/seed
 
-      if (d.type === 'color') { buildColorPicker(); updateRoomUI(); return; }
+      if (d.type === 'color') { if (!colorLocked) { buildColorPicker(); updateRoomUI(); } return; }
       if (d.type === 'emote') { triggerEmote(p, d.kind, d.emph, true, d.from); return; }
       if (d.type === 'valve') { applyValve(d.idx, true); return; }
       if (d.type === 'trust_input' && isHost() && currentLevel === 1 && d.lvl === currentLevel && d.seed === levelSeed) {
@@ -1129,10 +1162,23 @@
       }
       if (d.type === 'state') {
         if (d.lvl !== undefined && (d.lvl !== currentLevel || d.seed !== levelSeed) && !isHost() && senderIsHost(d)) syncLevelFromHost(d);
-        // Position always applies: dropping it on seed mismatch froze the body at spawn.
-        for (const k of ['x', 'y', 'vx', 'vy', 'facing', 'crouch', 'glue', 'transform', 'ready']) {
-          if (d[k] !== undefined) p[k] = d[k];
-        }
+        // Position applies, but clamped to human physics: no flying, hovering or teleporting via MQTT/interface.
+        const clampN = (v, lo, hi, fb) => Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : fb;
+        const nx = clampN(d.x, 10, VW - 10 - p.w, p.x), ny = clampN(d.y, -80, VH, p.y);
+        const dtS = p._stateAt ? Math.max(0.016, Math.min(1, (now - p._stateAt) / 1000)) : 1;
+        const maxStep = 820 * dtS + 24; // fastest legit motion (trampoline/fall) plus jitter tolerance
+        const dxs = nx - p.x, dys = ny - p.y, dist = Math.hypot(dxs, dys);
+        if (p._stateAt && dist > maxStep) { p.x += dxs / dist * maxStep; p.y += dys / dist * maxStep; }
+        else { p.x = nx; p.y = ny; }
+        p._stateAt = now;
+        p.vx = clampN(d.vx, -520, 520, 0);
+        p.vy = clampN(d.vy, -700, 1000, 0);
+        if (d.facing !== undefined) p.facing = d.facing < 0 ? -1 : 1;
+        if (d.crouch !== undefined) p.crouch = Boolean(d.crouch);
+        if (d.glue !== undefined) p.glue = Boolean(d.glue);
+        if (d.ready !== undefined) p.ready = Boolean(d.ready);
+        if (d.onGround !== undefined) p.onGround = Boolean(d.onGround);
+        if (['none','tall','flat','glue','stretch','tri','circle','hex','trap','cyl','star'].includes(d.transform)) p.transform = d.transform;
         if (!isHost()) {
           if (d.spike !== undefined) levelState.spikeTimer = d.spike;
           if (d.laser !== undefined) levelState.laserTimer = d.laser;
@@ -1147,6 +1193,7 @@
           const used = new Set([...roster.entries()].filter(([pid, i]) => pid !== myId && !i.disconnectedAt).map(([, i]) => i.colorIdx));
           for (let i = 0; i < PALETTE.length; i++) if (!used.has(i)) {
             applyColorToPlayer(me, i); mine.colorIdx = i;
+            if (currentRoom) saveColorFor(currentRoom.id, i);
             publishRoom({ type: 'color', colorIdx: i }, 1);
             break;
           }
@@ -1173,6 +1220,7 @@
 
       currentLevel = n;
       inMatch = n >= 1 && n <= 11;
+      colorLocked = inMatch; if (inMatch && currentRoom) saveColorFor(currentRoom.id, me.colorIdx);
       levelClearTimer = 0;
       lobbyCountdown = 0;
       particles = []; pulseRings = [];
@@ -1452,7 +1500,16 @@
       }
       return { ok: true, intent: { ...aiIntent } };
     }
-    window.JellyAI = { state: aiState, act: aiAct };
+    let lastAiActAt = 0;
+    const aiActLimited = (cmd) => {
+      const nowMs = performance.now();
+      if (cmd && ['moveTo','jumpTo','jump'].includes(cmd.type) && nowMs - lastAiActAt < 120) return { ok: false, error: 'rate_limited: wait 120ms between movement intents' };
+      if (cmd && ['moveTo','jumpTo','jump'].includes(cmd.type)) lastAiActAt = nowMs;
+      return aiAct(cmd);
+    };
+    const aiInvite = () => 'Come co-play Jelly Party with me (2-6 player co-op, yes/no/unknown signals only): ' + location.href +
+      ' — AI agents: use window.JellyAI.state()/act() in-page, or MQTT wss://broker.emqx.io:8084/mqtt, room topic jelly-party-v1/room/<roomId> (ask the host for the room link/password). Fair-play physics: max run 260px/s, jump vy -510, gravity 1250, no flying/hovering/teleporting. Colors lock after match start; host may kick.';
+    window.JellyAI = { state: aiState, act: aiActLimited, invite: aiInvite };
 
     function triggerEmote(p, kind, emph = false, fromRemote = false, pid = null) {
       ensureAudio();
@@ -1869,7 +1926,7 @@
           if (Math.abs(dx) > 6) { if (dx < 0) inLeft = true; else inRight = true; }
           else if (p.onGround) { aiIntent.targetX = null; aiIntent.jumpToX = null; }
           if (p.onGround && Math.abs(dx) > 6) {
-            if (aiIntent.jumpToX !== null && Math.abs(dx) <= 235) {
+            if (aiIntent.jumpToX !== null && Math.abs(dx) <= 200) { // within a normal human jump (~212px)
               inJump = true; aiIntent.targetX = targetX; aiIntent.jumpToX = null; // steer in air toward target
             } else {
               // Hop gaps / step-ups on the way, with the normal human jump.
@@ -1970,6 +2027,12 @@
       for (const [pid, peer] of peers.entries()) {
         if (!roster.has(pid) || roster.get(pid).disconnectedAt) { peers.delete(pid); continue; } // no ghost bodies
         if (peer.emote && (peer.emote.timer -= dt) <= 0) peer.emote = null; // remote bubbles expire too
+        // Anti-hover: an airborne remote jelly keeps falling between state packets.
+        if (peer._stateAt && now - peer._stateAt > 140 && !peer.onGround && peer.y + peer.h < 452) {
+          peer.vy = Math.min(1000, (peer.vy || 0) + 1250 * dt);
+          peer.y += peer.vy * dt;
+          peer.x = Math.max(10, Math.min(VW - 10 - peer.w, peer.x + Math.max(-520, Math.min(520, peer.vx || 0)) * dt));
+        }
       }
       if (currentRoom) {
         updateAI(dt);
@@ -2033,7 +2096,7 @@
         syncTick += dt;
         if (syncTick > 0.06) {
           syncTick = 0;
-          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}), ...([2,3,4].includes(currentLevel) && isHost() ? { party: partySnapshot() } : {}) });
+          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, onGround: me.onGround, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}), ...([2,3,4].includes(currentLevel) && isHost() ? { party: partySnapshot() } : {}) });
         }
         dirTick += dt;
         if (dirTick > 2.5) {
@@ -2378,6 +2441,11 @@
       if (txt) txt.textContent = currentRoom ? `${roomDisplayName(currentRoom)} (${activeHumanCount()}/${currentRoom.maxPlayers})` : t().lobby;
       const leaveTop = document.getElementById('btn-leave-top');
       if (leaveTop) leaveTop.classList.toggle('hidden', !currentRoom);
+      const kickBtn = document.getElementById('btn-kick');
+      const canKick = Boolean(currentRoom) && isHost() && onlineHumanCount() > 1;
+      if (kickBtn) kickBtn.classList.toggle('hidden', !canKick);
+      if (!canKick) document.getElementById('kick-panel')?.classList.add('hidden');
+      else if (!document.getElementById('kick-panel').classList.contains('hidden')) renderKickPanel();
       if (dot) dot.className = 'w-2 h-2 rounded-full shrink-0 ' + (currentRoom ? 'bg-[#4ADE80]' : 'bg-[#F59E0B]');
     }
 
@@ -2390,6 +2458,7 @@
       setText('ui-level', String(currentLevel));
       setText('ui-reset', tr.reset);
       setText('ui-share', tr.share);
+      setText('ui-kick', tr.kick);
       setText('ui-move', tr.move);
       setText('ui-jump', tr.jump);
       setText('ui-space', tr.space);
@@ -2439,6 +2508,27 @@
       document.getElementById('btn-leave-room').classList.toggle('hidden', !currentRoom);
       document.getElementById('room-list-overlay').classList.remove('hidden');
       renderRoomList();
+    });
+    function renderKickPanel() {
+      const panel = document.getElementById('kick-panel');
+      const others = [...roster.entries()].filter(([pid, info]) => pid !== myId && !info.disconnectedAt);
+      panel.innerHTML = others.length ? others.map(([pid, info]) => {
+        const col = PALETTE[info.colorIdx % PALETTE.length];
+        return `<div class="flex items-center justify-between gap-3 py-1"><span class="flex items-center gap-1.5 text-xs font-bold text-[#3F3A34]"><span class="w-3.5 h-3.5 rounded-full border" style="background:${col.fill};border-color:${col.border}"></span>${col.name[lang]}</span><button data-kick="${pid}" class="px-2.5 py-0.5 rounded-full bg-[#FDECEA] border border-[#F3C6BE] text-[11px] font-bold text-[#C95446]">${t().kick}</button></div>`;
+      }).join('') : `<div class="text-xs text-[#8C8377]">—</div>`;
+      panel.querySelectorAll('[data-kick]').forEach(btn => btn.addEventListener('click', () => {
+        if (!isHost()) return;
+        const target = btn.dataset.kick;
+        publishRoom({ type: 'kick', target }, 1);
+        roster.delete(target); peers.delete(target);
+        panel.classList.add('hidden');
+        buildColorPicker(); updateRoomUI(); updateHUD(); publishDir();
+      }));
+    }
+    document.getElementById('btn-kick').addEventListener('click', () => {
+      const panel = document.getElementById('kick-panel');
+      panel.classList.toggle('hidden');
+      if (!panel.classList.contains('hidden')) renderKickPanel();
     });
     document.getElementById('btn-leave-room').addEventListener('click', () => leaveRoom());
     document.getElementById('btn-leave-top').addEventListener('click', () => leaveRoom());
