@@ -247,6 +247,9 @@
         wrongPwd: '密码错误', hostOnlyLevel: '只有房主能选关 · 全员站上准备板自动开始', hostOnlyReset: '只有房主能重开这一关',
         readyBoard: '★ 准备板 ★', readyHint: '跳上绿色准备板，全员站好 3 秒自动开始', readyGo: '全员到齐，马上开始…',
         trust: '信任', trustDone: '一起进门', trustSeer: '你是千里眼：先到下一块板，站稳发 ✓', trustBlind: '你是盲人：等千里眼发 ✓ 再走',
+        drum: '时机', drumGo: '🥁 鼓响：快走！', drumStop: '🤫 鼓停：停住！', drumHint: '鼓响必须走，鼓停必须停 · 到门口就安全',
+        memory: '记忆', memorySee: '记住这四块板：实心能踩，空心会掉', memoryWait: '只有被选中的人能看板，等他带路', memoryLead: '你带路：踩实心板，队友才能跟', memoryFollow: '跟带路的人踩他踩过的板',
+        sling: '牺牲', slingHint: '一人站进弹弓变橡皮筋，其他人站上弹弓按跳弹过去', slingRubber: '你是橡皮筋：等队友全站上按钮，吊篮来接你', slingButton: '所有人一起站上按钮，吊篮才会动', slingBasket: '吊篮来了：跳上去，队友下按钮送你回来',
         jelly: '果冻', deaths: '死亡', times: '次', stage: '关', stageRecord: '首进/末进已记录', statsArchived: '本局统计已归档',
         tallGate: '高个门', rps: '猜拳', rock: '石头', paper: '布', scissors: '剪刀'
       },
@@ -266,6 +269,9 @@
         wrongPwd: 'Wrong password', hostOnlyLevel: 'Only the host can pick a stage · Stand on the ready board to auto-start', hostOnlyReset: 'Only the host can restart this stage',
         readyBoard: '★ READY ★', readyHint: 'Jump on the green ready board — everyone stand for 3s to auto-start', readyGo: 'Everyone ready, starting…',
         trust: 'Trust', trustDone: 'Head through the door together', trustSeer: 'You are the Seer: cross first, stand firm, send ✓', trustBlind: 'You are Blind: wait for the Seer’s ✓, then walk',
+        drum: 'Timing', drumGo: '🥁 Drum: MOVE!', drumStop: '🤫 Silence: FREEZE!', drumHint: 'Move with the drum, freeze when it stops · Door is safe',
+        memory: 'Memory', memorySee: 'Memorize the 4 boards: solid holds, hollow drops', memoryWait: 'Only the chosen jelly can see the boards', memoryLead: 'You lead: step on solid boards so others can follow', memoryFollow: 'Follow the leader onto boards they stepped on',
+        sling: 'Sacrifice', slingHint: 'One jelly becomes the rubber band; others jump in the sling to launch', slingRubber: 'You are the band: wait for everyone on the button', slingButton: 'Everyone stand on the button together', slingBasket: 'Basket is here: hop on, teammates step off to send you back',
         jelly: 'Jelly', deaths: 'Deaths', times: '', stage: 'Stage', stageRecord: 'first/last entry recorded', statsArchived: 'Match stats archived',
         tallGate: 'Tall Gate', rps: 'RPS', rock: 'Rock', paper: 'Paper', scissors: 'Scissors'
       }
@@ -369,7 +375,8 @@
     function helloPayload(reply = false) {
       return { type: 'hello', ...(reply ? { reply: true } : {}), colorIdx: me.colorIdx, joinOrder: roster.get(myId)?.joinOrder,
         lvl: currentLevel, seed: levelSeed, rev,
-        ...(currentLevel === 1 && levelState.trust ? { trustOrder: [...levelState.trust.order] } : {}) };
+        ...(currentLevel === 1 && levelState.trust ? { trustOrder: [...levelState.trust.order] } : {}),
+        ...([2,3,4].includes(currentLevel) && levelState.party ? { partyOrder: [...levelState.party.order] } : {}) };
     }
     function publishDir() {
       if (!client || !client.connected || !currentRoom || !isHost()) return;
@@ -562,17 +569,20 @@
       }
       return Math.max(1, Math.min(6, n));
     }
+    // AI buddy exists ONLY in Solo Play rooms (id solo_*), never in a
+    // multiplayer room — not even while the host waits alone for guests.
+    const isSoloMode = () => Boolean(currentRoom && String(currentRoom.id).startsWith('solo_'));
+    const aiActive = () => isSoloMode() && activeHumanCount() === 1;
     const effectivePlayerCount = () => {
       const humans = activeHumanCount();
-      return ((currentLevel === 0 || currentLevel === 1) && humans === 1) ? 2 : humans; // Solo lobby/Level 1 has 1 AI buddy
+      return (aiActive() && currentLevel >= 0 && currentLevel <= 4) ? 2 : humans;
     };
 
     // ---------- Level 1 “信任” helpers ----------
     function sanitizeTrustOrder(order) {
-      const humans = activeHumanCount();
       let ids = [...new Set((order || []).map(String))].filter(id =>
-        id === myId || (id === 'ai' ? humans === 1 : (roster.has(id) && !roster.get(id).disconnectedAt)));
-      if (humans >= 2) ids = ids.filter(id => id !== 'ai'); // AI buddy must not linger once a second human is in
+        id === myId || (id === 'ai' ? aiActive() : (roster.has(id) && !roster.get(id).disconnectedAt)));
+      if (!aiActive()) ids = ids.filter(id => id !== 'ai'); // AI never lingers in multiplayer / after a 2nd human joins
       return ids.slice(0, 6);
     }
     function trustOrderIds(existing = null) {
@@ -580,12 +590,21 @@
         const clean = sanitizeTrustOrder(existing);
         if (clean.length >= 2) return clean;
       }
-      if (activeHumanCount() === 1) return [myId, 'ai'];
+      if (aiActive()) return [myId, 'ai'];
       const active = [...roster.values()]
         .filter(info => info.id === myId || !info.disconnectedAt)
         .sort((a, b) => (a.joinOrder - b.joinOrder) || String(a.id).localeCompare(String(b.id)))
         .map(info => info.id);
-      return (active.length >= 2 ? active : [myId, 'ai']).slice(0, 6);
+      return (active.length ? active : [myId]).slice(0, 6);
+    }
+    const partyOrderIds = trustOrderIds;
+    const playerById = (id) => id === myId ? me : id === 'ai' ? aiBuddy : (peers.get(id) || null);
+    function partyActiveEntries() {
+      const party = levelState.party;
+      if (!party) return [];
+      return party.order
+        .filter(id => id === myId || (id === 'ai' ? aiActive() : (roster.has(id) && !roster.get(id).disconnectedAt)))
+        .map(id => ({ id, p: playerById(id) })).filter(e => e.p);
     }
     function buildTrustPlatforms(crossings) {
       const gap = 26, margin = 40;
@@ -609,7 +628,7 @@
     function trustActiveEntries() {
       const trust = levelState.trust;
       if (!trust) return [];
-      if (trust.order.includes('ai') && activeHumanCount() === 1) return [{ id: myId, p: me }, { id: 'ai', p: aiBuddy }];
+      if (trust.order.includes('ai') && aiActive()) return [{ id: myId, p: me }, { id: 'ai', p: aiBuddy }];
       return trust.order
         .filter(id => id === myId || (roster.has(id) && !roster.get(id).disconnectedAt))
         .map(id => ({ id, p: trustPlayerById(id) }))
@@ -784,6 +803,252 @@
       }
     }
 
+    // ---------- Levels 2-4 party logic (host authoritative, like Level 1) ----------
+    function memoryPattern(rand) {
+      // 4 boards, no two consecutive hollow (would be unjumpable), >=1 hollow
+      for (let tries = 0; tries < 40; tries++) {
+        const pat = [0,1,2,3].map(() => rand() < 0.62);
+        if (pat.some((v,i) => !v && i > 0 && !pat[i-1])) continue;
+        if (pat.every(Boolean)) continue;
+        return pat;
+      }
+      return [true,false,true,true];
+    }
+    function memoryBoards() {
+      const party = levelState.party;
+      return (party.pattern || []).map((solid, i) => ({
+        x: 180 + i * 140, y: 455, w: 130, h: 24, solid, memIdx: i,
+        color: solid ? '#C9A87C' : '#EAE3D7'
+      }));
+    }
+    const memoryStart = () => ({ x: 30, y: 455, w: 130, h: 24, color: '#EAE3D7' });
+    const memoryEnd = () => ({ x: 770, y: 455, w: 200, h: 24, color: '#BBF7D0' });
+    function memorySolidsFor(id) {
+      const party = levelState.party;
+      const boards = memoryBoards();
+      const solids = [memoryStart()];
+      if (party.phase === 'done') return [memoryStart(), ...boards.filter(b => b.solid), memoryEnd()];
+      if (party.phase !== 'cross') return solids;
+      if (id === party.selectedId) {
+        solids.push(...boards.filter(b => b.solid), memoryEnd());
+      } else {
+        // Others may only stand where the leader already stepped (opened).
+        solids.push(...boards.filter(b => party.opened.includes(b.memIdx)));
+        if (party.endOpen) solids.push(memoryEnd());
+      }
+      return solids;
+    }
+    function partySnapshot() {
+      const party = levelState.party;
+      if (!party) return null;
+      const { stillTime, lastX, beatTimer, ...rest } = party;
+      return { ...rest, order: sanitizeTrustOrder(party.order),
+        doorOpen: Boolean(levelState.door && levelState.door.open) };
+    }
+    function publishPartyState() {
+      if (![2,3,4].includes(currentLevel) || !levelState.party || !isHost()) return;
+      publishRoom({ type: 'party_cmd', party: partySnapshot(), lvl: currentLevel, seed: levelSeed, rev }, 1);
+    }
+    function applyPartySnapshot(snap) {
+      if (![2,3,4].includes(currentLevel) || !levelState.party || !snap) return;
+      const party = levelState.party;
+      const prevBasketX = party.basket ? party.basket.x : null;
+      const prevResetRev = party.resetRev || 0;
+      Object.assign(party, snap);
+      if (Array.isArray(snap.order) && snap.order.length) {
+        const clean = sanitizeTrustOrder(snap.order);
+        if (clean.length) party.order = clean;
+      }
+      if (levelState.door) levelState.door.open = Boolean(snap.doorOpen);
+      // Host-ordered reset (drum violation): teleport self back to start.
+      if ((snap.resetRev || 0) > prevResetRev && (snap.resetIds || []).includes(myId)) {
+        const idx = Math.max(0, party.order.indexOf(myId));
+        me.x = 70 + idx * 45; me.y = 413; me.vx = 0; me.vy = 0;
+        Sound.fail();
+      }
+      // Basket carries its passenger on guests too.
+      if (currentLevel === 4 && prevBasketX !== null && party.basket) {
+        const dx = party.basket.x - prevBasketX;
+        if (dx && party.aboardId === myId) me.x += dx;
+      }
+    }
+    function drumReset(entry, party) {
+      party.resetIds = [entry.id];
+      party.resetRev = (party.resetRev || 0) + 1;
+      const idx = Math.max(0, party.order.indexOf(entry.id));
+      entry.p.x = 70 + idx * 45; entry.p.y = 413; entry.p.vx = 0; entry.p.vy = 0;
+      if (entry.id === myId || entry.id === 'ai') Sound.fail();
+      stats.deaths[entry.id] = (stats.deaths[entry.id] || 0) + 1;
+      publishPartyState();
+    }
+    function updateParty(dt) {
+      if (![2,3,4].includes(currentLevel) || !levelState.party) return;
+      const party = levelState.party;
+      // Local drum sound/animation clock on every client (host phase is truth).
+      if (currentLevel === 2) {
+        party.beatTimer = (party.beatTimer || 0) + dt;
+        const beatEvery = 0.42 / (party.speed || 1);
+        if (party.phase === 'go' && party.beatTimer >= beatEvery) {
+          party.beatTimer = 0;
+          beep(92, 0.16, 'sine', 0.16, 55); beep(240, 0.05, 'triangle', 0.05);
+        }
+        if (party.phase === 'stop') party.beatTimer = 0;
+      }
+      if (!isHost()) {
+        // Guests extrapolate timers between host snapshots.
+        if (party.phaseTimer !== undefined) party.phaseTimer = Math.max(0, party.phaseTimer - dt);
+        if (currentLevel === 4 && party.basket && party.basketTargetX !== undefined) {
+          const dx = Math.max(-170 * dt, Math.min(170 * dt, party.basketTargetX - party.basket.x));
+          party.basket.x += dx;
+          if (party.aboardId === myId) me.x += dx;
+        }
+        return;
+      }
+      const active = partyActiveEntries();
+      if (!active.length) return;
+      const clean = sanitizeTrustOrder(party.order);
+      if (clean.length && clean.join() !== party.order.join()) party.order = clean;
+
+      if (currentLevel === 2) {
+        // 鼓点时机: go = must move, stop = must freeze (0.45s grace for latency)
+        party.phaseTimer -= dt;
+        party.phaseAge = (party.phaseAge || 0) + dt;
+        const immune = new Set(party.immune || []);
+        for (const e of active) {
+          if (e.p.x >= 855) immune.add(e.id);
+        }
+        party.immune = [...immune];
+        party.speed = 1 + immune.size * 0.12; // slight speedup as people arrive
+        if (party.phaseTimer <= 0) {
+          party.phaseAge = 0;
+          party.stillTime = {}; party.lastX = {};
+          if (party.phase === 'go') {
+            party.phase = 'stop';
+            party.phaseTimer = 1.3 + Math.random() * 0.9;
+            for (const e of active) party.lastX[e.id] = e.p.x;
+          } else {
+            party.phase = 'go';
+            party.phaseTimer = (2.4 + Math.random() * 1.4) / party.speed;
+          }
+          publishPartyState();
+        }
+        for (const e of active) {
+          if (immune.has(e.id)) continue;
+          if (party.phase === 'stop' && party.phaseAge > 0.45) {
+            const moved = Math.abs(e.p.x - (party.lastX[e.id] ?? e.p.x));
+            if (moved > 20 || Math.abs(e.p.vx || 0) > 85) { drumReset(e, party); party.lastX[e.id] = e.p.x; }
+          } else if (party.phase === 'go' && party.phaseAge > 0.7) {
+            party.stillTime = party.stillTime || {};
+            if (Math.abs(e.p.vx || 0) < 28 && e.p.onGround !== false) {
+              party.stillTime[e.id] = (party.stillTime[e.id] || 0) + dt;
+              if (party.stillTime[e.id] > 1.1) { drumReset(e, party); party.stillTime[e.id] = 0; }
+            } else party.stillTime[e.id] = 0;
+          }
+        }
+        if (active.every(e => immune.has(e.id))) {
+          if (levelState.door) levelState.door.open = true;
+          triggerLevelClear();
+        }
+      } else if (currentLevel === 3) {
+        // 记忆: countdown (only selected sees solid/hollow), then leader crosses
+        if (party.phase === 'count') {
+          party.phaseTimer -= dt;
+          if (party.phaseTimer <= 0) { party.phase = 'cross'; publishPartyState(); }
+        } else if (party.phase === 'cross') {
+          const leader = active.find(e => e.id === party.selectedId);
+          const boards = memoryBoards();
+          let changed = false;
+          if (leader) {
+            for (const b of boards) {
+              if (b.solid && platformStanding(leader.p, b) && !party.opened.includes(b.memIdx)) {
+                party.opened.push(b.memIdx); changed = true; Sound.click();
+              }
+            }
+            if (platformStanding(leader.p, memoryEnd()) && !party.endOpen) { party.endOpen = true; changed = true; }
+          }
+          if (changed) publishPartyState();
+          if (party.endOpen && active.every(e => platformStanding(e.p, memoryEnd()))) {
+            party.segment++;
+            if (party.segment >= party.segments) {
+              party.phase = 'done';
+              if (levelState.door) levelState.door.open = true;
+              Sound.doorOpen(); publishPartyState();
+            } else {
+              // Next stretch of 4 boards, next leader; everyone back to start.
+              party.selectedId = party.order[party.segment % party.order.length];
+              party.pattern = memoryPattern(Math.random);
+              party.opened = []; party.endOpen = false;
+              party.phase = 'count'; party.phaseTimer = 4;
+              party.resetIds = active.map(e => e.id);
+              party.resetRev = (party.resetRev || 0) + 1;
+              active.forEach((e, i) => { e.p.x = 45 + i * 24; e.p.y = 413; e.p.vx = 0; e.p.vy = 0; });
+              me.safeX = 45; me.safeY = 413; aiBuddy.safeX = 69; aiBuddy.safeY = 413;
+              publishPartyState();
+            }
+          }
+        } else if (party.phase === 'done' && active.every(e => hitsDoor(e.p, levelState.door))) {
+          triggerLevelClear();
+        }
+      } else if (currentLevel === 4) {
+        // 牺牲弹弓 + 吊篮
+        const basket = party.basket;
+        // First jelly to step into the sling becomes the rubber band.
+        if (!party.rubberId) {
+          const volunteer = active.find(e => e.p.x > 165 && e.p.x < 260 && e.p.y > 380);
+          if (volunteer) {
+            party.rubberId = volunteer.id;
+            volunteer.p.transform = 'stretch';
+            Sound.click(); publishPartyState();
+          }
+        }
+        const rubber = active.find(e => e.id === party.rubberId);
+        const others = active.filter(e => e.id !== party.rubberId);
+        const crossed = others.filter(e => e.p.x > 650);
+        const onButton = crossed.filter(e => e.p.x + e.p.w > 745 && e.p.x < 855 && e.p.y + e.p.h >= 438 && e.p.y + e.p.h <= 462);
+        party.buttonCount = onButton.length;
+        party.buttonNeed = Math.max(0, party.order.length - 1);
+        const buttonFull = party.rubberId && party.buttonNeed > 0 && onButton.length >= party.buttonNeed && crossed.length >= party.buttonNeed;
+        party.buttonFull = Boolean(buttonFull);
+        // Basket state machine
+        const moveBasket = (targetX) => {
+          party.basketTargetX = targetX;
+          const dx = Math.max(-175 * dt, Math.min(175 * dt, targetX - basket.x));
+          basket.x += dx;
+          if (party.aboardId) {
+            const rider = playerById(party.aboardId);
+            if (rider) rider.x += dx; // basket carries its passenger
+          }
+          return Math.abs(targetX - basket.x) < 2;
+        };
+        if (party.basketPhase === 'idleFar') {
+          if (buttonFull) { party.basketPhase = 'toSling'; publishPartyState(); }
+        } else if (party.basketPhase === 'toSling') {
+          if (!buttonFull && !party.aboardId) party.basketPhase = 'return';
+          else if (moveBasket(155)) { party.basketPhase = 'waitSling'; publishPartyState(); }
+        } else if (party.basketPhase === 'waitSling') {
+          // Rubber hops on; then teammates step off the button to send it back.
+          if (rubber && platformStanding(rubber.p, basket)) {
+            if (party.aboardId !== party.rubberId) { party.aboardId = party.rubberId; publishPartyState(); }
+          }
+          if (party.aboardId && !buttonFull) { party.basketPhase = 'return'; publishPartyState(); }
+          if (!party.aboardId && !buttonFull) party.basketPhase = 'return';
+        } else if (party.basketPhase === 'return') {
+          if (moveBasket(745)) {
+            party.basketPhase = 'idleFar';
+            if (party.aboardId) { party.rescued = true; }
+            party.aboardId = null;
+            publishPartyState();
+          }
+        }
+        if (rubber && party.rescued) rubber.p.transform = 'none';
+        const allFar = party.rubberId && active.every(e => e.p.x > 650);
+        if (allFar && levelState.door) levelState.door.open = true;
+        if (levelState.door && levelState.door.open && active.every(e => hitsDoor(e.p, levelState.door))) {
+          triggerLevelClear();
+        }
+      }
+    }
+
     function senderIsHost(d) {
       const mine = roster.get(myId), theirs = roster.get(d.from);
       if (!theirs) return false;
@@ -793,7 +1058,7 @@
     function syncLevelFromHost(d, trustOrder = null) {
       if (d.lvl === undefined || (d.lvl === currentLevel && d.seed === levelSeed)) return false;
       rev = Math.max(rev, d.rev || 0);
-      loadLevel(d.lvl, true, d.seed, trustOrder || d.trustOrder || null);
+      loadLevel(d.lvl, true, d.seed, trustOrder || d.trustOrder || d.partyOrder || null);
       return true;
     }
     function onRoomMsg(d) {
@@ -838,6 +1103,11 @@
         if (currentLevel === 1 && d.seed === levelSeed) applyTrustSnapshot(d.trust);
         return;
       }
+      if (d.type === 'party_cmd' && !isHost() && [2,3,4].includes(d.lvl)) {
+        if (currentLevel !== d.lvl || d.seed !== levelSeed) syncLevelFromHost(d, d.party && d.party.order);
+        if (currentLevel === d.lvl && d.seed === levelSeed) applyPartySnapshot(d.party);
+        return;
+      }
       if (d.type === 'open' && levelState.door) { levelState.door.open = true; return; }
       if (d.type === 'stats' && d.stats) { stats = d.stats; return; }
       if (d.type === 'boss_cmd' && !isHost() && levelState.boss) {
@@ -852,7 +1122,7 @@
         // Host is authoritative for level/seed even if our rev counter is stale
         // from a previous room; otherwise the guest stays in the lobby and every
         // later position packet is dropped (frozen body, emotes still arrive).
-        if (senderIsHost(d) || d.rev > rev) { rev = Math.max(rev, d.rev || 0); loadLevel(d.lvl, true, d.seed, d.trustOrder || null); }
+        if (senderIsHost(d) || d.rev > rev) { rev = Math.max(rev, d.rev || 0); loadLevel(d.lvl, true, d.seed, d.trustOrder || d.partyOrder || null); }
         return;
       }
       if (d.type === 'state') {
@@ -865,6 +1135,7 @@
           if (d.spike !== undefined) levelState.spikeTimer = d.spike;
           if (d.laser !== undefined) levelState.laserTimer = d.laser;
           if (currentLevel === 1 && d.seed === levelSeed && d.from === getHostId() && d.trust) applyTrustSnapshot(d.trust);
+          if ([2,3,4].includes(currentLevel) && d.seed === levelSeed && d.from === getHostId() && d.party) applyPartySnapshot(d.party);
         }
       }
       if (isNewPeer) {
@@ -907,7 +1178,7 @@
       aiBuddy.vx = 0; aiBuddy.vy = 0; aiBuddy.bubbleTimer = 0; aiBuddy.ready = false; aiBuddy.emote = null; aiBuddy.transform = 'none';
 
       document.getElementById('color-picker-bar').classList.toggle('hidden', n !== 0);
-      const count = (n === 1 && activeHumanCount() === 1) ? 2 : effectivePlayerCount();
+      const count = effectivePlayerCount();
 
       if (n === 0) {
         me.x = 220; me.y = 400; me.safeX = 220; me.safeY = 400;
@@ -940,37 +1211,44 @@
         me.x = me.safeX; me.y = me.safeY;
         if (order.includes('ai')) { aiBuddy.x = aiBuddy.safeX; aiBuddy.y = aiBuddy.safeY; }
       } else if (n === 2) {
-        // 2. 对号入座 + 压扁钻缝变身教学
-        const pads = Array.from({ length: count }, (_, i) => ({ x: 160 + i * (650 / count), y: 443, w: 72, h: 14, idx: i, lit: false }));
-        me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
+        // 2. 时机（鼓点）：鼓响必须走，鼓停必须停；到门口免疫，最后一人到通关
+        const order = partyOrderIds(trustOrder);
+        me.x = 70; me.y = 413; me.safeX = 70; me.safeY = 413;
+        aiBuddy.x = 115; aiBuddy.y = 413; aiBuddy.safeX = 115; aiBuddy.safeY = 413;
         levelState = {
-          platforms: [{ x: 0, y: 457, w: 1000, h: 120, color: '#EAE3D7' }],
-          gate: { x: 520, y: 260, w: 28, h: 197, open: false }, // needs flat/crouch or pads
-          pads,
-          door: { x: 895, y: 385, w: 54, h: 72, open: false }
+          platforms: [{ x: 0, y: 455, w: 1000, h: 120, color: '#EAE3D7' }],
+          party: { order, phase: 'go', phaseTimer: 3.0, phaseAge: 0, speed: 1, immune: [], resetIds: [], resetRev: 0, beatTimer: 0 },
+          door: { x: 895, y: 383, w: 54, h: 72, open: true }
         };
       } else if (n === 3) {
-        // 3. 拼图阀门（顺序长度随人数）
-        const colors = ['#FF6B6B', '#4D96FF', '#4ADE80', '#FACC15'];
-        const seqLen = Math.min(4, Math.max(2, Math.ceil(count * 0.6)));
-        const seq = [0, 1, 2, 3].sort(() => rand() - 0.5).slice(0, seqLen);
-        me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
+        // 3. 记忆：轮流倒数，只有被选中者看四块板实/空，带路踩开后队友跟踩
+        const order = partyOrderIds(trustOrder);
+        me.x = 45; me.y = 413; me.safeX = 45; me.safeY = 413;
+        aiBuddy.x = 69; aiBuddy.y = 413; aiBuddy.safeX = 69; aiBuddy.safeY = 413;
         levelState = {
-          platforms: [{ x: 0, y: 460, w: 1000, h: 120, color: '#EAE3D7' }],
-          valves: colors.map((c, idx) => ({ x: 240 + idx * 145, y: 460, color: c, pulled: false, idx })),
-          seq, step: 0, colors, wrongFlash: 0,
-          door: { x: 890, y: 388, w: 54, h: 72, open: false }
+          platforms: [memoryStart(), memoryEnd()],
+          party: { order, segment: 0, segments: Math.max(1, order.length),
+            selectedId: order[0], pattern: memoryPattern(rand), opened: [], endOpen: false,
+            phase: 'count', phaseTimer: 4, resetIds: [], resetRev: 0 },
+          door: { x: 905, y: 383, w: 54, h: 72, open: false }
         };
       } else if (n === 4) {
-        // 4. 果冻人梯（高个门变身 + 叠罗汉上高台）
-        me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
+        // 4. 牺牲（弹弓+吊篮）：一人变橡皮筋弹送队友过悬崖；对岸全员站按钮，
+        // 天花板吊篮（按钮正上方）滑来接橡皮筋，队友下按钮吊篮送回
+        const order = partyOrderIds(trustOrder);
+        me.x = 70; me.y = 413; me.safeX = 70; me.safeY = 413;
+        aiBuddy.x = 115; aiBuddy.y = 413; aiBuddy.safeX = 115; aiBuddy.safeY = 413;
         levelState = {
           platforms: [
-            { x: 0, y: 465, w: 1000, h: 120, color: '#EAE3D7' },
-            { x: 560, y: 315, w: 420, h: 24, color: '#D7CFC0' }
+            { x: 0, y: 455, w: 300, h: 120, color: '#EAE3D7' },
+            { x: 650, y: 455, w: 350, h: 120, color: '#EAE3D7' }
           ],
-          morphGate: { x: 260, y: 365, w: 44, h: 100, mode: 'tall', labelKey: 'tallGate' },
-          door: { x: 895, y: 243, w: 54, h: 72, open: true }
+          party: { order, rubberId: null, aboardId: null, rescued: false,
+            buttonCount: 0, buttonNeed: Math.max(0, order.length - 1), buttonFull: false,
+            basketPhase: 'idleFar', basketTargetX: 745,
+            basket: { x: 745, y: 368, w: 110, h: 16, color: '#C9A87C' },
+            resetIds: [], resetRev: 0 },
+          door: { x: 905, y: 383, w: 54, h: 72, open: false }
         };
       } else if (n === 5) {
         // 5. 扶门接力（踏板 + 断后）
@@ -1044,8 +1322,9 @@
 
       recordEnter(n);
       if (isHost()) publishDir();
-      if (!fromRemote) publishRoom({ type: 'level', lvl: n, seed, rev, ...(n === 1 && levelState.trust ? { trustOrder: levelState.trust.order } : {}) }, 1);
+      if (!fromRemote) publishRoom({ type: 'level', lvl: n, seed, rev, ...(n === 1 && levelState.trust ? { trustOrder: levelState.trust.order } : {}), ...([2,3,4].includes(n) && levelState.party ? { partyOrder: levelState.party.order } : {}) }, 1);
       if (n === 1) publishTrustState();
+      if ([2,3,4].includes(n)) publishPartyState();
       updateHUD();
     }
 
@@ -1080,7 +1359,7 @@
       }
       if (p.isMe && !fromRemote) {
         publishRoom({ type: 'emote', kind, emph });
-        if (currentLevel === 3) tryInteractValve();
+        tryInteractValve();
         if (currentLevel === 11 && levelState.boss) {
           const rpsMap = { 1: 'rock', 2: 'paper', 3: 'scissors' };
           sendBossAction('rps', rpsMap[kind]);
@@ -1152,7 +1431,7 @@
     swipeArea.addEventListener('pointercancel', liftFinger);
 
     function tryInteractValve() {
-      if (currentLevel !== 3 || !levelState.valves) return;
+      if (!levelState.valves) return;
       const cx = me.x + me.w * 0.5;
       for (const v of levelState.valves) {
         if (Math.abs(cx - v.x) < 55) { publishRoom({ type: 'valve', idx: v.idx }); applyValve(v.idx); break; }
@@ -1262,9 +1541,98 @@
     }
 
     // ---------- 10. Physics & Level Rules ----------
+    function moveAI(dt, desiredX, solids, opts = {}) {
+      const speed = opts.speed || 175;
+      const dx = desiredX - aiBuddy.x;
+      if (opts.stop || Math.abs(dx) <= 7) aiBuddy.vx *= Math.pow(0.0001, dt);
+      else { aiBuddy.vx = Math.sign(dx) * speed; aiBuddy.facing = dx > 0 ? 1 : -1; }
+      // Hop gaps / up to a higher target platform.
+      if (aiBuddy.onGround && !opts.stop && (Math.abs(dx) > 26 || opts.hopUp)) {
+        const feet = aiBuddy.y + aiBuddy.h;
+        const aheadX = aiBuddy.x + aiBuddy.w / 2 + Math.sign(dx) * 24;
+        const groundAhead = solids.some(s2 => aheadX + 55 > s2.x && aheadX < s2.x + s2.w && Math.abs(s2.y - feet) < 30); // small gaps: walk across, only jump real gaps
+        const targetHigher = solids.some(s2 => desiredX + 19 > s2.x && desiredX + 19 < s2.x + s2.w && s2.y < feet - 24);
+        if (!groundAhead || targetHigher) { aiBuddy.vy = -510; aiBuddy.onGround = false; }
+      }
+      aiBuddy.vy += 1250 * dt;
+      aiBuddy.x += aiBuddy.vx * dt;
+      aiBuddy.y += aiBuddy.vy * dt;
+      aiBuddy.x = Math.max(10, Math.min(VW - 10 - aiBuddy.w, aiBuddy.x));
+      aiBuddy.onGround = false;
+      for (const solid of solids) {
+        if (aiBuddy.x + aiBuddy.w > solid.x && aiBuddy.x < solid.x + solid.w && aiBuddy.vy >= 0 &&
+            aiBuddy.y + aiBuddy.h >= solid.y && aiBuddy.y + aiBuddy.h - aiBuddy.vy * dt <= solid.y + 20) {
+          aiBuddy.y = solid.y - aiBuddy.h; aiBuddy.vy = 0; aiBuddy.onGround = true;
+        }
+      }
+      if (aiBuddy.y > VH + 40) {
+        aiBuddy.bubbleTimer = 0.8;
+        aiBuddy.x = aiBuddy.safeX; aiBuddy.y = aiBuddy.safeY;
+        aiBuddy.vx = 0; aiBuddy.vy = 0;
+        stats.deaths.ai = (stats.deaths.ai || 0) + 1;
+        Sound.fail();
+      }
+    }
+    function updatePartyAI(dt) {
+      const party = levelState.party;
+      if (aiBuddy.bubbleTimer > 0) { aiBuddy.bubbleTimer -= dt; return; }
+      if (currentLevel === 2) {
+        const immune = (party.immune || []).includes('ai');
+        moveAI(dt, 880, levelState.platforms, { stop: immune || party.phase === 'stop', speed: 185 });
+      } else if (currentLevel === 3) {
+        const solids = memorySolidsFor('ai');
+        if (party.phase === 'count') { moveAI(dt, 69, solids, { stop: true }); return; }
+        if (party.phase === 'done') { moveAI(dt, 915, solids); return; }
+        if (party.selectedId === 'ai') {
+          // Leader: walk the solid boards, wait at each until player catches up.
+          const boards = memoryBoards().filter(b => b.solid);
+          const next = boards.find(b => aiBuddy.x + aiBuddy.w / 2 < b.x + b.w / 2 - 6);
+          const targetX = next ? next.x + next.w / 2 - 19 : 845;
+          const playerBehind = me.x < aiBuddy.x - 170;
+          moveAI(dt, targetX, solids, { speed: 260, stop: playerBehind && aiBuddy.onGround && Math.abs(targetX - aiBuddy.x) > 40 });
+        } else {
+          // Follower: only onto opened boards, trail the leader.
+          const leader = playerById(party.selectedId) || me;
+          moveAI(dt, Math.min(leader.x - 44, 845), solids, { speed: 260 });
+        }
+      } else if (currentLevel === 4) {
+        const solids = [...levelState.platforms, party.basket];
+        if (!party.rubberId) {
+          moveAI(dt, 196, levelState.platforms); // AI volunteers as the band in solo
+          return;
+        }
+        if (party.rubberId === 'ai') {
+          if (party.aboardId === 'ai') {
+            // Riding the basket back; host carry moves x, just settle on it.
+            aiBuddy.x = party.basket.x + party.basket.w / 2 - aiBuddy.w / 2;
+            aiBuddy.y = party.basket.y - aiBuddy.h; aiBuddy.vx = 0; aiBuddy.vy = 0; aiBuddy.onGround = true;
+            return;
+          }
+          if (party.basketPhase === 'waitSling') {
+            moveAI(dt, party.basket.x + party.basket.w / 2 - 19, solids, { hopUp: true });
+          } else if (party.rescued || aiBuddy.x > 650) {
+            moveAI(dt, 915, solids);
+          } else {
+            aiBuddy.x = 196; aiBuddy.y = 413; aiBuddy.vx = 0; aiBuddy.vy = 0; aiBuddy.onGround = true;
+          }
+          return;
+        }
+        // Player is the band: AI launches across, stands on button, then steps off.
+        if (aiBuddy.x < 650) {
+          if (aiBuddy.x > 185 && aiBuddy.x < 245 && aiBuddy.onGround) {
+            aiBuddy.vx = 530; aiBuddy.vy = -630; aiBuddy.onGround = false; Sound.jump();
+          } else moveAI(dt, 205, levelState.platforms);
+          if (!aiBuddy.onGround) moveAI(dt, 760, solids, { speed: 60 });
+        } else if (party.aboardId === party.rubberId || party.basketPhase === 'return' || party.rescued) {
+          moveAI(dt, 915, solids); // step off button -> basket returns; wait at door
+        } else {
+          moveAI(dt, 781, solids, { stop: Math.abs(aiBuddy.x - 781) < 10 });
+        }
+      }
+    }
     function updateAI(dt) {
       if (aiBuddy.emote && (aiBuddy.emote.timer -= dt) <= 0) aiBuddy.emote = null;
-      if (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai') && activeHumanCount() === 1) {
+      if (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai') && aiActive()) {
         const trust = levelState.trust;
         if (aiBuddy.bubbleTimer > 0) { aiBuddy.bubbleTimer -= dt; return; }
         const gathered = levelState.platforms[trust.gatheredIdx];
@@ -1328,7 +1696,8 @@
         }
         return;
       }
-      if (currentLevel !== 0 || activeHumanCount() > 1) return;
+      if ([2,3,4].includes(currentLevel) && levelState.party && aiActive()) { updatePartyAI(dt); return; }
+      if (currentLevel !== 0 || !aiActive()) return;
       const board = levelState.platforms.find(p => p.isReadyBoard);
       if (!board) return;
       const tx = board.x + board.w * 0.6;
@@ -1372,6 +1741,8 @@
       if (currentLevel === 2 && levelState.gate && p.crouch && Math.abs(p.x - levelState.gate.x) < 90) levelState.gate.open = true;
 
       let solids = [...(levelState.platforms || [])];
+      if (currentLevel === 3 && levelState.party) solids = memorySolidsFor(myId);
+      if (currentLevel === 4 && levelState.party) solids = [...levelState.platforms, levelState.party.basket];
       if (currentLevel === 1 && levelState.trust) {
         const trust = levelState.trust;
         const gathered = levelState.platforms[trust.gatheredIdx];
@@ -1390,6 +1761,17 @@
             levelState.trust.meLatchedTargetIdx = levelState.trust.targetIdx;
           }
         }
+      }
+      if (currentLevel === 4 && levelState.party) {
+        const party = levelState.party;
+        if (party.rubberId === myId && !party.aboardId && party.basketPhase !== 'waitSling' && !party.rescued) {
+          p.x = 196; p.y = 413; p.vx = 0; p.vy = 0; p.onGround = true; p.transform = 'stretch';
+        } else if (party.rubberId && party.rubberId !== myId &&
+                   p.x > 185 && p.x < 245 && keys.jump && p.vy < 0 && p.vy > -560) {
+          // Stand in the pouch and jump: the band launches you across the cliff.
+          p.vx = 530; p.vy = -630; p.onGround = false; Sound.jump();
+        }
+        if (p.x > 650) { p.safeX = 700; p.safeY = 413; }
       }
       if (p.y > VH + 40) {
         p.bubbleTimer = 0.8; p.x = p.safeX; p.y = p.safeY; p.vy = 0;
@@ -1448,7 +1830,7 @@
           }
         } else if (currentLevel === 0) {
           const board = levelState.platforms.find(p => p.isReadyBoard);
-          const allPlayers = [me, ...[...peers.entries()].filter(([pid]) => roster.has(pid) && !roster.get(pid).disconnectedAt).map(([, p]) => p), ...(activeHumanCount() === 1 ? [aiBuddy] : [])];
+          const allPlayers = [me, ...[...peers.entries()].filter(([pid]) => roster.has(pid) && !roster.get(pid).disconnectedAt).map(([, p]) => p), ...(aiActive() ? [aiBuddy] : [])];
           const allOnBoard = allPlayers.length >= 2 && allPlayers.every(p => p.y + p.h <= board.y + 6 && p.x + p.w > board.x && p.x < board.x + board.w);
           if (allOnBoard) {
             lobbyCountdown = Math.min(3.0, lobbyCountdown + dt);
@@ -1456,13 +1838,8 @@
           } else lobbyCountdown = 0;
         } else if (currentLevel === 1 && levelState.trust) {
           updateTrust(dt);
-        } else if (currentLevel === 2) {
-          if (levelState.pads) levelState.pads.forEach(pd => { if (Math.abs(me.x - pd.x) < 48) pd.lit = true; });
-          if (levelState.pads && levelState.pads.every(pd => pd.lit)) levelState.door.open = true;
-          if (hitsDoor(me, levelState.door)) triggerLevelClear();
-        } else if (currentLevel === 3) {
-          if (levelState.wrongFlash > 0) levelState.wrongFlash -= dt;
-          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else if ([2,3,4].includes(currentLevel) && levelState.party) {
+          updateParty(dt);
         } else if (currentLevel === 5) {
           if (levelState.relayPlates) levelState.relayPlates.forEach(pl => { if (Math.abs(me.x - pl.x) < 48) pl.lit = true; });
           if (levelState.relayPlates && levelState.relayPlates.every(pl => pl.lit)) levelState.door.open = true;
@@ -1496,7 +1873,7 @@
         syncTick += dt;
         if (syncTick > 0.06) {
           syncTick = 0;
-          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}) });
+          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}), ...([2,3,4].includes(currentLevel) && isHost() ? { party: partySnapshot() } : {}) });
         }
         dirTick += dt;
         if (dirTick > 2.5) {
@@ -1617,20 +1994,108 @@
           }
         }
         drawDoor(levelState.door);
-      } else if (currentLevel === 2) {
-        (levelState.pads || []).forEach(pd => { ctx.fillStyle = pd.lit ? '#4ADE80' : '#FDE68A'; ctx.fillRect(pd.x, pd.y, pd.w, pd.h); });
-        if (levelState.gate && !levelState.gate.open) { ctx.fillStyle = '#C9C0B1'; ctx.fillRect(levelState.gate.x, levelState.gate.y, levelState.gate.w, levelState.gate.h); }
+      } else if (currentLevel === 2 && levelState.party) {
+        const party = levelState.party;
+        // Big fixed drum on the back wall; sticks beat while phase==='go'.
+        const beat = party.phase === 'go' ? Math.abs(Math.sin((party.beatTimer || 0) / (0.42 / (party.speed || 1)) * Math.PI)) : 0;
+        ctx.save();
+        ctx.beginPath(); ctx.arc(500, 185, 105, 0, Math.PI * 2);
+        ctx.fillStyle = party.phase === 'go' ? '#FCA5A5' : '#E7E1D6'; ctx.fill();
+        ctx.lineWidth = 10; ctx.strokeStyle = '#991B1B'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(500, 185, 78, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFF7ED'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#C9A87C'; ctx.stroke();
+        ctx.font = '700 44px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#991B1B'; ctx.fillText('🥁', 500, 188);
+        for (const side of [-1, 1]) {
+          const lift = party.phase === 'go' ? (side < 0 ? beat : 1 - beat) * 46 : 8;
+          ctx.strokeStyle = '#92400E'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(500 + side * 150, 92 - lift);
+          ctx.lineTo(500 + side * 58, 150 - lift * 0.35);
+          ctx.stroke();
+          ctx.beginPath(); ctx.arc(500 + side * 150, 92 - lift, 13, 0, Math.PI * 2);
+          ctx.fillStyle = '#F59E0B'; ctx.fill();
+        }
+        ctx.font = '700 24px Fredoka, sans-serif'; ctx.fillStyle = party.phase === 'go' ? '#15803D' : '#DC2626';
+        ctx.fillText(party.phase === 'go' ? t().drumGo : t().drumStop, 500, 330);
+        ctx.font = '700 16px Fredoka, sans-serif'; ctx.fillStyle = '#6E665B';
+        ctx.fillText(t().drumHint, 500, 362);
+        ctx.restore();
         drawDoor(levelState.door);
-      } else if (currentLevel === 3) {
-        (levelState.seq || []).forEach((ci, idx) => {
-          ctx.beginPath(); ctx.arc(380 + idx * 70, 120, 20, 0, Math.PI * 2);
-          ctx.fillStyle = levelState.colors[ci]; ctx.globalAlpha = idx < levelState.step ? 0.35 : 1; ctx.fill(); ctx.globalAlpha = 1;
-        });
-        (levelState.valves || []).forEach(v => { ctx.beginPath(); ctx.arc(v.x, v.y - (v.pulled ? 26 : 46), 16, 0, Math.PI * 2); ctx.fillStyle = v.color; ctx.fill(); });
+      } else if (currentLevel === 3 && levelState.party) {
+        const party = levelState.party;
+        const boards = memoryBoards();
+        const iSee = party.selectedId === myId;
+        for (const b of boards) {
+          ctx.save();
+          if (party.phase === 'count') {
+            // Only the selected jelly sees solid vs hollow; others see '?'.
+            roundRect(b.x, b.y, b.w, b.h, 8);
+            ctx.fillStyle = iSee ? (b.solid ? '#A16207' : 'rgba(220,38,38,0.25)') : '#D6CDBB';
+            ctx.fill(); ctx.lineWidth = 3;
+            ctx.strokeStyle = iSee ? (b.solid ? '#713F12' : '#DC2626') : '#A89C86';
+            if (iSee && !b.solid) ctx.setLineDash([9, 7]);
+            ctx.stroke(); ctx.setLineDash([]);
+            ctx.font = '700 20px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillStyle = iSee ? (b.solid ? '#FFF7ED' : '#DC2626') : '#6E665B';
+            ctx.fillText(iSee ? (b.solid ? '■' : '✕') : '?', b.x + b.w / 2, b.y + b.h / 2 + 1);
+          } else if (party.opened.includes(b.memIdx) || party.phase === 'done') {
+            roundRect(b.x, b.y, b.w, b.h, 8);
+            ctx.fillStyle = '#C9A87C'; ctx.fill();
+            ctx.lineWidth = 3; ctx.strokeStyle = '#92400E'; ctx.stroke();
+          }
+          // Unopened boards disappear after countdown.
+          ctx.restore();
+        }
+        ctx.save(); ctx.textAlign = 'center';
+        if (party.phase === 'count') {
+          ctx.font = '700 64px Fredoka, sans-serif'; ctx.fillStyle = '#B45309';
+          ctx.fillText(String(Math.max(1, Math.ceil(party.phaseTimer))), 500, 170);
+          ctx.font = '700 20px Fredoka, sans-serif'; ctx.fillStyle = '#3F3A34';
+          ctx.fillText(iSee ? t().memorySee : t().memoryWait, 500, 225);
+        } else {
+          ctx.font = '700 20px Fredoka, sans-serif'; ctx.fillStyle = '#3F3A34';
+          ctx.fillText(party.phase === 'done' ? t().trustDone : (iSee ? t().memoryLead : t().memoryFollow), 500, 150);
+        }
+        ctx.font = '700 16px Fredoka, sans-serif'; ctx.fillStyle = '#6E665B';
+        ctx.fillText(`${t().memory} ${Math.min(party.segment + 1, party.segments)}/${party.segments}`, 500, 105);
+        ctx.restore();
         drawDoor(levelState.door);
-      } else if (currentLevel === 4) {
-        const mg = levelState.morphGate;
-        ctx.fillStyle = 'rgba(74,222,128,0.28)'; ctx.fillRect(mg.x, mg.y, mg.w, mg.h);
+      } else if (currentLevel === 4 && levelState.party) {
+        const party = levelState.party;
+        const basket = party.basket;
+        ctx.save();
+        // Cliff shading
+        ctx.fillStyle = 'rgba(63,58,52,0.10)'; ctx.fillRect(300, 455, 350, 108);
+        // Slingshot fork + rubber band (the sacrificed jelly is the band)
+        ctx.strokeStyle = '#92400E'; ctx.lineWidth = 12; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(215, 455); ctx.lineTo(215, 395); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(215, 410); ctx.lineTo(172, 368); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(215, 410); ctx.lineTo(258, 368); ctx.stroke();
+        const rubber = party.rubberId ? playerById(party.rubberId) : null;
+        ctx.strokeStyle = rubber ? rubber.borderColor : '#DC2626'; ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.moveTo(172, 368);
+        ctx.lineTo(rubber && !party.aboardId && !party.rescued ? rubber.x + rubber.w / 2 : 215,
+                   rubber && !party.aboardId && !party.rescued ? rubber.y + 16 : 392);
+        ctx.lineTo(258, 368); ctx.stroke();
+        // Weight button on far side (needs everyone except the band)
+        roundRect(745, 441, 110, 14, 7);
+        ctx.fillStyle = party.buttonFull ? '#22C55E' : '#F59E0B'; ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = '#92400E'; ctx.stroke();
+        ctx.font = '700 17px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#3F3A34';
+        ctx.fillText(`⚖ ${party.buttonCount || 0}/${party.buttonNeed || 0}`, 800, 428);
+        // Ceiling rail + basket (starts directly above the button)
+        ctx.strokeStyle = '#A89C86'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(140, 338); ctx.lineTo(880, 338); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(basket.x + basket.w / 2, 338); ctx.lineTo(basket.x + basket.w / 2, basket.y); ctx.stroke();
+        roundRect(basket.x, basket.y, basket.w, basket.h, 8);
+        ctx.fillStyle = '#C9A87C'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#92400E'; ctx.stroke();
+        ctx.font = '700 20px Fredoka, sans-serif'; ctx.fillStyle = '#3F3A34';
+        const hint = !party.rubberId ? t().slingHint
+          : party.basketPhase === 'waitSling' && party.rubberId === myId ? t().slingBasket
+          : party.rubberId === myId ? t().slingRubber : t().slingButton;
+        ctx.fillText(`${t().sling} · ${hint}`, 500, 120);
+        ctx.restore();
         drawDoor(levelState.door);
       } else if (currentLevel === 5) {
         (levelState.relayPlates || []).forEach(pl => { ctx.fillStyle = pl.lit ? '#4ADE80' : '#D7CFC0'; ctx.fillRect(pl.x, pl.y, pl.w, pl.h); });
@@ -1671,7 +2136,7 @@
       }
 
       // Players
-      if (activeHumanCount() === 1 && (currentLevel === 0 || (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai')))) drawPlayer(aiBuddy);
+      if (aiActive() && currentLevel >= 0 && currentLevel <= 4) drawPlayer(aiBuddy);
       for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawPlayer(p);
       drawPlayer(me);
 
@@ -1713,7 +2178,7 @@
           ctx.restore();
           // Emote bubbles pierce the fog for every online player (not just the
           // seer); bodies and future boards stay hidden under it.
-          if (activeHumanCount() === 1 && trust.order.includes('ai')) drawEmoteBubble(aiBuddy, aiBuddy.x + aiBuddy.w * 0.5, aiBuddy.y - 34, true);
+          if (aiActive() && trust.order.includes('ai')) drawEmoteBubble(aiBuddy, aiBuddy.x + aiBuddy.w * 0.5, aiBuddy.y - 34, true);
           for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawEmoteBubble(p, p.x + p.w * 0.5, p.y - 34, true);
           drawEmoteBubble(me, me.x + me.w * 0.5, me.y - 26, true);
         }
@@ -1733,7 +2198,7 @@
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#3F3A34';
         ctx.fillText(label, VW / 2, 44);
         ctx.restore();
-      } else if (inMatch && currentLevel !== 11) {
+      } else if (inMatch && currentLevel !== 11 && ![2,3,4].includes(currentLevel)) {
         const fogGrad = ctx.createRadialGradient(me.x + me.w * 0.5, me.y + me.h * 0.5, 110, me.x + me.w * 0.5, me.y + me.h * 0.5, 290);
         fogGrad.addColorStop(0, 'rgba(255,253,249,0)');
         fogGrad.addColorStop(1, 'rgba(255,253,249,0.72)');
