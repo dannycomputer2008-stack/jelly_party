@@ -165,8 +165,8 @@
                 </select>
               </div>
               <div>
-                <label id="ui-pwd-label" class="block text-xs font-bold text-[#6E665B] mb-1">4 位数字密码 (可选)</label>
-                <input id="inp-room-pwd" type="text" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="如 1234" class="w-full px-3.5 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white text-[#3F3A34] focus:outline-none focus:border-[#FF8A7A]" />
+                <label id="ui-pwd-label" class="block text-xs font-bold text-[#6E665B] mb-1">4 位数字密码 (留空=公开房)</label>
+                <input id="inp-room-pwd" type="text" inputmode="numeric" maxlength="4" pattern="\d{4}" placeholder="留空为公开房" class="w-full px-3.5 py-2 rounded-xl border-2 border-[#E7E1D6] bg-white text-[#3F3A34] focus:outline-none focus:border-[#FF8A7A]" />
               </div>
             </div>
           </div>
@@ -246,9 +246,11 @@
       <button data-emote="2" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-3 py-1 text-[#EF4444] pill-shadow transition active:translate-y-0.5">2 ✕</button>
       <button data-emote="3" class="bg-white/90 hover:bg-white border-2 border-[#E7E1D6] rounded-full px-3 py-1 text-[#F59E0B] pill-shadow transition active:translate-y-0.5">3 ?</button>
     </div>
+    <span id="ui-version" class="text-[10px] font-normal text-[#A89C86]">v20261229a</span>
   </footer>
 
   <script>
+    const VERSION = 'v20261229a';
     // ---------- 1. Localization ----------
     const I18N = {
       zh: {
@@ -259,9 +261,9 @@
         createRoom: '+ 新建房间', solo: '单人试玩', leaveRoom: '退出房间',
         colRoom: '房间名称', colPlayers: '人数', colPwd: '密码', colAction: '操作',
         syncing: '正在同步房间目录… 也可直接点「新建房间」', noRooms: '暂无在线房间，点击右上角「新建房间」或「单人试玩」',
-        pwd4: '🔒 4位', open: '公开', inMatch: '游戏中', full: '已满', join: '加入',
+        pwd4: '🔒 4位', open: '公开房', inMatch: '游戏中', full: '已满', join: '加入',
         createTitle: '新建房间', roomNameLabel: '房间名称', roomNamePh: '例如：今晚开黑局', maxLabel: '人数上限 (2–6)',
-        playersUnit: '人', pwdLabel: '4 位数字密码 (可选)', pwdPh: '如 1234', cancel: '取消', createEnter: '创建并进入',
+        playersUnit: '人', pwdLabel: '4 位数字密码 (留空=公开房)', pwdPh: '留空为公开房', cancel: '取消', createEnter: '创建并进入',
         pwdTitle: '输入 4 位房间密码', enter: '进入', colorLabel: '选色',
         defaultRoom: '快乐果冻房', soloRoom: '单人试玩房', roomPrefix: '房间 ',
         wrongPwd: '密码错误', hostOnlyLevel: '只有房主能选关 · 全员站上准备板自动开始', hostOnlyReset: '只有房主能重开这一关',
@@ -270,6 +272,7 @@
         drum: '时机', drumGo: '🥁 鼓响：快走！', drumStop: '🤫 鼓停：停住！', drumHint: '鼓响必须走，鼓停必须停 · 到门口就安全',
         memory: '记忆', memorySee: '记住这四块板：实心能踩，空心会掉', memoryWait: '只有被选中的人能看板，等他带路', memoryLead: '你带路：踩实心板，队友才能跟', memoryFollow: '跟带路的人踩他踩过的板',
         sling: '牺牲', slingHint: '一人走进两根柱子之间下蹲变蹦床，其他人跳上蹦床弹过去', slingRubber: '你是蹦床：等队友全站上按钮，吊篮来接你', slingButton: '所有人一起站上按钮，吊篮才会动', slingBasket: '吊篮来了：跳上去，队友下按钮送你回来',
+        rope: '连结', ropeHint: '所有果冻穿在一根绳子上：一起走、一起跳，中间的人会被两边拉住',
         jelly: '果冻', deaths: '死亡', times: '次', stage: '关', stageRecord: '首进/末进已记录', statsArchived: '本局统计已归档',
         kick: '踢人', kicked: '你被房主移出了房间', colorLocked: '开局后颜色已锁定', tallGate: '高个门', rps: '猜拳', rock: '石头', paper: '布', scissors: '剪刀'
       },
@@ -281,9 +284,9 @@
         createRoom: '+ New Room', solo: 'Solo Play', leaveRoom: 'Leave Room',
         colRoom: 'Room', colPlayers: 'Players', colPwd: 'Password', colAction: 'Action',
         syncing: 'Syncing room directory… or tap “New Room”', noRooms: 'No rooms online yet. Tap “New Room” or “Solo Play” above.',
-        pwd4: '🔒 4-digit', open: 'Open', inMatch: 'In Game', full: 'Full', join: 'Join',
+        pwd4: '🔒 4-digit', open: 'Public', inMatch: 'In Game', full: 'Full', join: 'Join',
         createTitle: 'New Room', roomNameLabel: 'Room Name', roomNamePh: 'e.g. Game Night', maxLabel: 'Max Players (2–6)',
-        playersUnit: 'players', pwdLabel: '4-digit Password (optional)', pwdPh: 'e.g. 1234', cancel: 'Cancel', createEnter: 'Create & Enter',
+        playersUnit: 'players', pwdLabel: '4-digit Password (blank = public)', pwdPh: 'Blank = public room', cancel: 'Cancel', createEnter: 'Create & Enter',
         pwdTitle: 'Enter 4-digit Room Password', enter: 'Enter', colorLabel: 'Color',
         defaultRoom: 'Happy Jelly Room', soloRoom: 'Solo Room', roomPrefix: 'Room ',
         wrongPwd: 'Wrong password', hostOnlyLevel: 'Only the host can pick a stage · Stand on the ready board to auto-start', hostOnlyReset: 'Only the host can restart this stage',
@@ -292,6 +295,7 @@
         drum: 'Timing', drumGo: '🥁 Drum: MOVE!', drumStop: '🤫 Silence: FREEZE!', drumHint: 'Move with the drum, freeze when it stops · Door is safe',
         memory: 'Memory', memorySee: 'Memorize the 4 boards: solid holds, hollow drops', memoryWait: 'Only the chosen jelly can see the boards', memoryLead: 'You lead: step on solid boards so others can follow', memoryFollow: 'Follow the leader onto boards they stepped on',
         sling: 'Sacrifice', slingHint: 'One jelly crouches between the posts to become a trampoline; others bounce across', slingRubber: 'You are the trampoline: wait for everyone on the button', slingButton: 'Everyone stand on the button together', slingBasket: 'Basket is here: hop on, teammates step off to send you back',
+        rope: 'Linked', ropeHint: 'Everyone is threaded on one rope: walk and jump together — the middle jelly gets held by both sides',
         jelly: 'Jelly', deaths: 'Deaths', times: '', stage: 'Stage', stageRecord: 'first/last entry recorded', statsArchived: 'Match stats archived',
         kick: 'Kick', kicked: 'The host removed you from the room', colorLocked: 'Colors are locked once the match starts', tallGate: 'Tall Gate', rps: 'RPS', rock: 'Rock', paper: 'Paper', scissors: 'Scissors'
       }
@@ -400,14 +404,14 @@
       return { type: 'hello', ...(reply ? { reply: true } : {}), colorIdx: me.colorIdx, joinOrder: roster.get(myId)?.joinOrder,
         lvl: currentLevel, seed: levelSeed, rev,
         ...(currentLevel === 1 && levelState.trust ? { trustOrder: [...levelState.trust.order] } : {}),
-        ...([2,3,4].includes(currentLevel) && levelState.party ? { partyOrder: [...levelState.party.order] } : {}) };
+        ...([2,3,4,5].includes(currentLevel) && levelState.party ? { partyOrder: [...levelState.party.order] } : {}) };
     }
     function publishDir() {
       if (!client || !client.connected || !currentRoom || !isHost()) return;
       const aliveCount = occupiedSlotCount();
       const payload = {
         id: currentRoom.id, name: roomDisplayName(currentRoom), nameKey: currentRoom.nameKey || null, nameSuffix: currentRoom.nameSuffix || '', maxPlayers: currentRoom.maxPlayers,
-        hasPwd: Boolean(currentRoom.pwd), pwd: currentRoom.pwd || '',
+        hasPwd: Boolean(currentRoom.pwd), pub: !currentRoom.pwd, pwd: currentRoom.pwd || '',
         players: Math.min(currentRoom.maxPlayers, aliveCount),
         inMatch, hostId: getHostId(), ts: Date.now()
       };
@@ -600,7 +604,7 @@
     const aiActive = () => isSoloMode() && activeHumanCount() === 1;
     const effectivePlayerCount = () => {
       const humans = activeHumanCount();
-      return (aiActive() && currentLevel >= 0 && currentLevel <= 4) ? 2 : humans;
+      return (aiActive() && currentLevel >= 0 && currentLevel <= 5) ? 2 : humans;
     };
 
     // ---------- Level 1 “信任” helpers ----------
@@ -828,7 +832,7 @@
       }
     }
 
-    // ---------- Levels 2-4 party logic (host authoritative, like Level 1) ----------
+    // ---------- Levels 2-5 party logic (host authoritative, like Level 1) ----------
     function memoryPattern(rand) {
       // 4 boards, no two consecutive hollow (would be unjumpable), >=1 hollow
       for (let tries = 0; tries < 40; tries++) {
@@ -873,11 +877,11 @@
         doorOpen: Boolean(levelState.door && levelState.door.open) };
     }
     function publishPartyState() {
-      if (![2,3,4].includes(currentLevel) || !levelState.party || !isHost()) return;
+      if (![2,3,4,5].includes(currentLevel) || !levelState.party || !isHost()) return;
       publishRoom({ type: 'party_cmd', party: partySnapshot(), lvl: currentLevel, seed: levelSeed, rev }, 1);
     }
     function applyPartySnapshot(snap) {
-      if (![2,3,4].includes(currentLevel) || !levelState.party || !snap) return;
+      if (![2,3,4,5].includes(currentLevel) || !levelState.party || !snap) return;
       const party = levelState.party;
       const prevBasketX = party.basket ? party.basket.x : null;
       const prevResetRev = party.resetRev || 0;
@@ -909,7 +913,7 @@
       publishPartyState();
     }
     function updateParty(dt) {
-      if (![2,3,4].includes(currentLevel) || !levelState.party) return;
+      if (![2,3,4,5].includes(currentLevel) || !levelState.party) return;
       const party = levelState.party;
       // Local drum sound/animation clock on every client (host phase is truth).
       if (currentLevel === 2) {
@@ -1073,6 +1077,63 @@
         if (levelState.door && levelState.door.open && active.every(e => hitsDoor(e.p, levelState.door))) {
           triggerLevelClear();
         }
+      } else if (currentLevel === 5) {
+        // 连结绳子: rope forces are applied locally per client (applyRope);
+        // host only judges everyone reaching the door together.
+        if (active.length >= 2 && active.every(e => hitsDoor(e.p, levelState.door))) {
+          triggerLevelClear();
+        }
+      }
+    }
+
+    // Level 5 rope: adjacent jellies in party order are threaded on one line.
+    // Elastic constraint only when stretched past rest length, with damping,
+    // so it pulls/lifts but does not jitter. Applied to locally simulated
+    // jellies (me, and the solo AI buddy); remote peers pull me via their
+    // synced positions, and their own client pulls them toward me.
+    function applyRope(dt) {
+      if (currentLevel !== 5 || !levelState.party) return;
+      const party = levelState.party;
+      const rest = party.restLen || 62;
+      const entries = partyActiveEntries();
+      const local = (id) => id === myId || (id === 'ai' && aiActive());
+      for (let i = 0; i + 1 < entries.length; i++) {
+        const A = entries[i], B = entries[i + 1];
+        for (const [self, other] of [[A, B], [B, A]]) {
+          if (!local(self.id)) continue;
+          const p = self.p, q = other.p;
+          const dx = (q.x + q.w / 2) - (p.x + p.w / 2);
+          const dy = (q.y + q.h / 2) - (p.y + p.h / 2);
+          const dist = Math.hypot(dx, dy) || 1;
+          if (dist <= rest) continue;
+          const ux = dx / dist, uy = dy / dist;
+          const stretch = dist - rest;
+          const relVel = ((q.vx || 0) - (p.vx || 0)) * ux + ((q.vy || 0) - (p.vy || 0)) * uy;
+          const accel = Math.max(0, Math.min(1500, stretch * 13 + relVel * 2.2));
+          p.vx += ux * accel * dt;
+          p.vy += uy * accel * dt;
+          // Soft hard-cap: never let the line stretch absurdly far.
+          if (dist > rest + 95) {
+            const pull = (dist - (rest + 95)) * 0.35;
+            p.x += ux * pull; p.y += uy * pull;
+          }
+          p.x += p.vx * dt * 0.35; p.y += p.vy * dt * 0.35;
+          // Re-land on platforms after the tug.
+          for (const s2 of levelState.platforms || []) {
+            if (p.x + p.w > s2.x && p.x < s2.x + s2.w && p.vy >= 0 &&
+                p.y + p.h >= s2.y && p.y + p.h <= s2.y + 26) {
+              p.y = s2.y - p.h; p.vy = 0; p.onGround = true;
+            }
+          }
+        }
+      }
+      // Checkpoints: standing on a later stretch moves the respawn point.
+      for (const e of entries) {
+        if (!local(e.id) || !e.p.onGround) continue;
+        const cx = e.p.x + e.p.w / 2;
+        for (const cp of party.checkpoints || []) {
+          if (cx > cp + 30 && e.p.safeX < cp) { e.p.safeX = cp; e.p.safeY = 413; }
+        }
       }
     }
 
@@ -1138,7 +1199,7 @@
         if (currentLevel === 1 && d.seed === levelSeed) applyTrustSnapshot(d.trust);
         return;
       }
-      if (d.type === 'party_cmd' && !isHost() && [2,3,4].includes(d.lvl)) {
+      if (d.type === 'party_cmd' && !isHost() && [2,3,4,5].includes(d.lvl)) {
         if (currentLevel !== d.lvl || d.seed !== levelSeed) syncLevelFromHost(d, d.party && d.party.order);
         if (currentLevel === d.lvl && d.seed === levelSeed) applyPartySnapshot(d.party);
         return;
@@ -1183,7 +1244,7 @@
           if (d.spike !== undefined) levelState.spikeTimer = d.spike;
           if (d.laser !== undefined) levelState.laserTimer = d.laser;
           if (currentLevel === 1 && d.seed === levelSeed && d.from === getHostId() && d.trust) applyTrustSnapshot(d.trust);
-          if ([2,3,4].includes(currentLevel) && d.seed === levelSeed && d.from === getHostId() && d.party) applyPartySnapshot(d.party);
+          if ([2,3,4,5].includes(currentLevel) && d.seed === levelSeed && d.from === getHostId() && d.party) applyPartySnapshot(d.party);
         }
       }
       if (isNewPeer) {
@@ -1302,13 +1363,24 @@
           door: { x: 905, y: 383, w: 54, h: 72, open: false }
         };
       } else if (n === 5) {
-        // 5. 扶门接力（踏板 + 断后）
-        const groups = count >= 5 ? 3 : 2;
-        me.x = 70; me.y = 400; me.safeX = 70; me.safeY = 400;
+        // 5. 连结（绳子）：所有果冻穿在一根线上，一起走跳过障碍；
+        // 一人跳会拉线抬高后面的人，中间的人被两边拉住跳不高，必须配合。
+        const order = partyOrderIds(trustOrder);
+        const myIdx = Math.max(0, order.indexOf(myId));
+        me.x = 36 + myIdx * 54; me.y = 413; me.safeX = me.x; me.safeY = 413;
+        const aiIdx = Math.max(0, order.indexOf('ai'));
+        aiBuddy.x = 36 + aiIdx * 54; aiBuddy.y = 413; aiBuddy.safeX = aiBuddy.x; aiBuddy.safeY = 413;
         levelState = {
-          platforms: [{ x: 0, y: 460, w: 1000, h: 120, color: '#EAE3D7' }],
-          relayPlates: Array.from({ length: groups }, (_, i) => ({ x: 220 + i * 210, y: 446, w: 72, h: 14, lit: false })),
-          door: { x: 895, y: 388, w: 54, h: 72, open: false }
+          platforms: [
+            { x: 0, y: 455, w: 235, h: 120, color: '#EAE3D7' },
+            { x: 295, y: 455, w: 175, h: 120, color: '#EAE3D7' },
+            { x: 345, y: 427, w: 64, h: 28, color: '#C9A87C' },   // low step
+            { x: 530, y: 442, w: 175, h: 120, color: '#EAE3D7' },
+            { x: 585, y: 402, w: 64, h: 40, color: '#C9A87C' },   // higher step
+            { x: 760, y: 455, w: 240, h: 120, color: '#BBF7D0' }
+          ],
+          party: { order, restLen: 62, checkpoints: [36, 310, 545, 775], resetIds: [], resetRev: 0 },
+          door: { x: 905, y: 383, w: 54, h: 72, open: true }
         };
       } else if (n === 6) {
         // 6. 超载电梯（批次随人数）
@@ -1373,9 +1445,9 @@
 
       recordEnter(n);
       if (isHost()) publishDir();
-      if (!fromRemote) publishRoom({ type: 'level', lvl: n, seed, rev, ...(n === 1 && levelState.trust ? { trustOrder: levelState.trust.order } : {}), ...([2,3,4].includes(n) && levelState.party ? { partyOrder: levelState.party.order } : {}) }, 1);
+      if (!fromRemote) publishRoom({ type: 'level', lvl: n, seed, rev, ...(n === 1 && levelState.trust ? { trustOrder: levelState.trust.order } : {}), ...([2,3,4,5].includes(n) && levelState.party ? { partyOrder: levelState.party.order } : {}) }, 1);
       if (n === 1) publishTrustState();
-      if ([2,3,4].includes(n)) publishPartyState();
+      if ([2,3,4,5].includes(n)) publishPartyState();
       updateHUD();
     }
 
@@ -1445,6 +1517,17 @@
           basket: pa.basket ? { x: r1(pa.basket.x), y: r1(pa.basket.y), w: pa.basket.w, h: pa.basket.h,
             centerX: r1(pa.basket.x + pa.basket.w / 2), phase: pa.basketPhase, aboardId: pa.aboardId } : null,
           rescued: Boolean(pa.rescued), order: [...pa.order] };
+      }
+      if (currentLevel === 5 && levelState.party) {
+        const pa = levelState.party;
+        const entries = partyActiveEntries();
+        return { type: 'rope', order: [...pa.order], restLen: pa.restLen || 62,
+          checkpoints: [...(pa.checkpoints || [])],
+          links: entries.slice(0, -1).map((e, i) => {
+            const q = entries[i + 1].p;
+            return { from: e.id, to: entries[i + 1].id,
+              dist: r1(Math.hypot((q.x + q.w / 2) - (e.p.x + e.p.w / 2), (q.y + q.h / 2) - (e.p.y + e.p.h / 2))) };
+          }) };
       }
       return null;
     }
@@ -1812,6 +1895,13 @@
         } else {
           moveAI(dt, 781, solids, { stop: Math.abs(aiBuddy.x - 781) < 10 });
         }
+      } else if (currentLevel === 5) {
+        // Threaded on the rope behind/ahead of the player: head for the door,
+        // but wait if the player falls far behind so the rope does not drag.
+        const solids = levelState.platforms;
+        const gap = Math.abs((me.x + me.w / 2) - (aiBuddy.x + aiBuddy.w / 2));
+        const wait = gap > 150 && aiBuddy.x > me.x;
+        moveAI(dt, 912, solids, { speed: 200, stop: wait });
       }
     }
     function updateAI(dt) {
@@ -1880,7 +1970,7 @@
         }
         return;
       }
-      if ([2,3,4].includes(currentLevel) && levelState.party && aiActive()) { updatePartyAI(dt); return; }
+      if ([2,3,4,5].includes(currentLevel) && levelState.party && aiActive()) { updatePartyAI(dt); return; }
       if (currentLevel !== 0 || !aiActive()) return;
       const board = levelState.platforms.find(p => p.isReadyBoard);
       if (!board) return;
@@ -2057,6 +2147,7 @@
       if (currentRoom) {
         updateAI(dt);
         updatePlayer(me, dt);
+        applyRope(dt);
         updateBoss(dt);
 
         if (levelClearTimer > 0) {
@@ -2081,12 +2172,8 @@
           } else lobbyCountdown = 0;
         } else if (currentLevel === 1 && levelState.trust) {
           updateTrust(dt);
-        } else if ([2,3,4].includes(currentLevel) && levelState.party) {
+        } else if ([2,3,4,5].includes(currentLevel) && levelState.party) {
           updateParty(dt);
-        } else if (currentLevel === 5) {
-          if (levelState.relayPlates) levelState.relayPlates.forEach(pl => { if (Math.abs(me.x - pl.x) < 48) pl.lit = true; });
-          if (levelState.relayPlates && levelState.relayPlates.every(pl => pl.lit)) levelState.door.open = true;
-          if (hitsDoor(me, levelState.door)) triggerLevelClear();
         } else if (currentLevel === 6) {
           const el = levelState.elevator;
           if (el && Math.abs(me.x - (el.x + 50)) < 70) { el.rising = true; el.y += (el.targetY - el.y) * Math.min(1, dt * 3); if (Math.abs(el.y - el.targetY) < 12) { el.done = true; levelState.door.open = true; } }
@@ -2116,7 +2203,7 @@
         syncTick += dt;
         if (syncTick > 0.06) {
           syncTick = 0;
-          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, onGround: me.onGround, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}), ...([2,3,4].includes(currentLevel) && isHost() ? { party: partySnapshot() } : {}) });
+          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, onGround: me.onGround, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}), ...([2,3,4,5].includes(currentLevel) && isHost() ? { party: partySnapshot() } : {}) });
         }
         dirTick += dt;
         if (dirTick > 2.5) {
@@ -2342,8 +2429,11 @@
         ctx.fillText(`${t().sling} · ${hint}`, 500, 120);
         ctx.restore();
         drawDoor(levelState.door);
-      } else if (currentLevel === 5) {
-        (levelState.relayPlates || []).forEach(pl => { ctx.fillStyle = pl.lit ? '#4ADE80' : '#D7CFC0'; ctx.fillRect(pl.x, pl.y, pl.w, pl.h); });
+      } else if (currentLevel === 5 && levelState.party) {
+        ctx.save();
+        ctx.font = '700 20px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#3F3A34';
+        ctx.fillText(`${t().rope} · ${t().ropeHint}`, 500, 120);
+        ctx.restore();
         drawDoor(levelState.door);
       } else if (currentLevel === 6) {
         const el = levelState.elevator;
@@ -2380,8 +2470,27 @@
         }
       }
 
+      if (currentLevel === 5 && levelState.party) {
+        const entries = partyActiveEntries();
+        ctx.save();
+        ctx.strokeStyle = '#92400E'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath();
+        entries.forEach((e, i) => {
+          const cx = e.p.x + e.p.w / 2, cy = e.p.y + e.p.h / 2;
+          if (i === 0) ctx.moveTo(cx, cy);
+          else {
+            const prev = entries[i - 1].p;
+            const px = prev.x + prev.w / 2, py = prev.y + prev.h / 2;
+            const sag = Math.max(0, 26 - Math.hypot(cx - px, cy - py) * 0.18);
+            ctx.quadraticCurveTo((px + cx) / 2, (py + cy) / 2 + sag, cx, cy);
+          }
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Players
-      if (aiActive() && currentLevel >= 0 && currentLevel <= 4) drawPlayer(aiBuddy);
+      if (aiActive() && currentLevel >= 0 && currentLevel <= 5) drawPlayer(aiBuddy);
       for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawPlayer(p);
       drawPlayer(me);
 
@@ -2443,7 +2552,7 @@
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#3F3A34';
         ctx.fillText(label, VW / 2, 44);
         ctx.restore();
-      } else if (inMatch && currentLevel !== 11 && ![2,3,4].includes(currentLevel)) {
+      } else if (inMatch && currentLevel !== 11 && ![2,3,4,5].includes(currentLevel)) {
         const fogGrad = ctx.createRadialGradient(me.x + me.w * 0.5, me.y + me.h * 0.5, 110, me.x + me.w * 0.5, me.y + me.h * 0.5, 290);
         fogGrad.addColorStop(0, 'rgba(255,253,249,0)');
         fogGrad.addColorStop(1, 'rgba(255,253,249,0.72)');
@@ -2483,6 +2592,7 @@
       setText('ui-jump', tr.jump);
       setText('ui-space', tr.space);
       setText('ui-demo-tag', tr.demoTag);
+      setText('ui-version', VERSION);
       setText('ui-leave-top', tr.leaveRoom);
       setText('ui-lobby-title', tr.title);
       setText('ui-lobby-sub', tr.lobbySub);
