@@ -250,7 +250,7 @@
   </footer>
 
   <script>
-    const VERSION = 'v20261229a';
+    const VERSION = 'v20261229b';
     // ---------- 1. Localization ----------
     const I18N = {
       zh: {
@@ -388,6 +388,11 @@
     const SAFE_WINDOW_SEC = 8;
 
     function getHostId() {
+      // The room creator is the pinned host (hostId from creation / directory).
+      // Join-time (joinOrder) alone let a later joiner steal host when clocks
+      // skewed or the creator re-entered; only migrate when the host is gone.
+      const pinned = currentRoom && currentRoom.hostId;
+      if (pinned && (pinned === myId || (roster.has(pinned) && !roster.get(pinned).disconnectedAt))) return pinned;
       const active = [...roster.values()].filter(p => !p.disconnectedAt);
       if (!active.length) return myId;
       active.sort((a, b) => (a.joinOrder - b.joinOrder) || String(a.id).localeCompare(String(b.id)));
@@ -397,7 +402,7 @@
 
     function publishRoom(msg, qos = 0) {
       if (client && client.connected && roomTopic) {
-        client.publish(roomTopic, JSON.stringify({ ...msg, from: myId, room: currentRoom ? currentRoom.id : null, joinOrder: roster.get(myId)?.joinOrder }), { qos });
+        client.publish(roomTopic, JSON.stringify({ ...msg, from: myId, room: currentRoom ? currentRoom.id : null, joinOrder: roster.get(myId)?.joinOrder, hostId: getHostId() }), { qos });
       }
     }
     function helloPayload(reply = false) {
@@ -473,7 +478,7 @@
             document.getElementById('pwd-modal').classList.remove('hidden');
           } else {
             document.getElementById('room-list-overlay').classList.add('hidden');
-            enterRoom({ id: r.id, name: r.name, nameKey: r.nameKey || null, nameSuffix: r.nameSuffix || '', maxPlayers: r.maxPlayers, pwd: '', joinOrder: Date.now() });
+            enterRoom({ id: r.id, name: r.name, nameKey: r.nameKey || null, nameSuffix: r.nameSuffix || '', maxPlayers: r.maxPlayers, pwd: '', hostId: r.hostId || null, joinOrder: Date.now() });
           }
         });
       });
@@ -834,26 +839,24 @@
 
     // ---------- Levels 2-5 party logic (host authoritative, like Level 1) ----------
     function memoryPattern(rand) {
-      // 4 boards, no two consecutive hollow (would be unjumpable), >=1 hollow
-      for (let tries = 0; tries < 40; tries++) {
-        const pat = [0,1,2,3].map(() => rand() < 0.62);
-        if (pat.some((v,i) => !v && i > 0 && !pat[i-1])) continue;
-        if (pat.every(Boolean)) continue;
-        return pat;
-      }
-      return [true,false,true,true];
+      // Trial (Danny 2026-12-29): exactly ONE solid board, the other three
+      // hollow. Board span is compressed so start->solid and solid->end are
+      // both within one normal jump (~212px) whichever board is solid.
+      const pat = [false, false, false, false];
+      pat[Math.min(3, Math.floor(rand() * 4))] = true;
+      return pat;
     }
     function memoryBoards() {
       const party = levelState.party;
       return (party.pattern || []).map((solid, i) => ({
         // Close, wide boards: even skipping a hollow board is a short hop,
         // so sequential (non-simultaneous) key presses can make every jump.
-        x: 182 + i * 112, y: 455, w: 118, h: 24, solid, memIdx: i,
+        x: 175 + i * 65, y: 455, w: 72, h: 24, solid, memIdx: i,
         color: solid ? '#C9A87C' : '#EAE3D7'
       }));
     }
-    const memoryStart = () => ({ x: 20, y: 455, w: 175, h: 24, color: '#EAE3D7' });
-    const memoryEnd = () => ({ x: 630, y: 455, w: 340, h: 24, color: '#BBF7D0' });
+    const memoryStart = () => ({ x: 20, y: 455, w: 155, h: 24, color: '#EAE3D7' });
+    const memoryEnd = () => ({ x: 430, y: 455, w: 540, h: 24, color: '#BBF7D0' });
     function memorySolidsFor(id) {
       const party = levelState.party;
       const boards = memoryBoards();
@@ -872,7 +875,7 @@
     function partySnapshot() {
       const party = levelState.party;
       if (!party) return null;
-      const { stillTime, lastX, beatTimer, ...rest } = party;
+      const { stillTime, lastX, beatTimer, trampAnimAt, trampExitPending, trampCooldownUntil, ...rest } = party;
       return { ...rest, order: sanitizeTrustOrder(party.order),
         doorOpen: Boolean(levelState.door && levelState.door.open) };
     }
@@ -1025,7 +1028,8 @@
         const basket = party.basket;
         // A jelly actively crouches between the two posts to become the cloth.
         if (!party.trampId) {
-          const volunteer = active.find(e => e.p.crouch && e.p.x + e.p.w / 2 > 208 && e.p.x + e.p.w / 2 < 272 && e.p.y > 380);
+          const volunteer = active.find(e => e.p.crouch && e.p.x + e.p.w / 2 > 208 && e.p.x + e.p.w / 2 < 272 && e.p.y > 380 &&
+            !(party.trampCooldownId === e.id && performance.now() < (party.trampCooldownUntil || 0)));
           if (volunteer) {
             party.trampId = volunteer.id;
             volunteer.p.transform = 'stretch';
@@ -1035,9 +1039,14 @@
         const tramp = active.find(e => e.id === party.trampId);
         const others = active.filter(e => e.id !== party.trampId);
         const crossed = others.filter(e => e.p.x > 650);
-        const onButton = crossed.filter(e => e.p.x + e.p.w > 745 && e.p.x < 855 && e.p.y + e.p.h >= 438 && e.p.y + e.p.h <= 462);
+        // Generous remote tolerance: a synced peer standing on the button may
+        // report feet a few px off the platform line; count center-over-button.
+        const onButton = crossed.filter(e => { const cx = e.p.x + e.p.w / 2, feet = e.p.y + e.p.h;
+          return cx > 730 && cx < 870 && feet >= 428 && feet <= 472 && Math.abs(e.p.vy || 0) < 160; });
         party.buttonCount = onButton.length;
-        party.buttonNeed = Math.max(0, party.order.length - 1);
+        // Need = everyone else who is actually here (stale order entries from
+        // disconnected/ghost players must not make the button unreachable).
+        party.buttonNeed = others.length;
         const buttonFull = party.trampId && party.buttonNeed > 0 && onButton.length >= party.buttonNeed && crossed.length >= party.buttonNeed;
         party.buttonFull = Boolean(buttonFull);
         // Basket state machine
@@ -1054,8 +1063,9 @@
         if (party.basketPhase === 'idleFar') {
           if (buttonFull) { party.basketPhase = 'toTramp'; publishPartyState(); }
         } else if (party.basketPhase === 'toTramp') {
-          if (!buttonFull && !party.aboardId) party.basketPhase = 'return';
-          else if (moveBasket(155)) { party.basketPhase = 'waitTramp'; publishPartyState(); }
+          // Once triggered the basket comes even if the button is briefly
+          // vacated; stepping off only matters after the tramp is aboard.
+          if (moveBasket(155)) { party.basketPhase = 'waitTramp'; publishPartyState(); }
         } else if (party.basketPhase === 'waitTramp') {
           // Rubber hops on; then teammates step off the button to send it back.
           if (tramp && platformStanding(tramp.p, basket)) {
@@ -1080,7 +1090,10 @@
       } else if (currentLevel === 5) {
         // 连结绳子: rope forces are applied locally per client (applyRope);
         // host only judges everyone reaching the door together.
-        if (active.length >= 2 && active.every(e => hitsDoor(e.p, levelState.door))) {
+        // Everyone reaching the door area together clears; exact door overlap
+        // for all at once was needlessly finicky on a rope.
+        if (active.length >= 2 && active.every(e => e.p.x > 855)) {
+          if (levelState.door) levelState.door.open = true;
           triggerLevelClear();
         }
       }
@@ -1109,15 +1122,14 @@
           const ux = dx / dist, uy = dy / dist;
           const stretch = dist - rest;
           const relVel = ((q.vx || 0) - (p.vx || 0)) * ux + ((q.vy || 0) - (p.vy || 0)) * uy;
-          const accel = Math.max(0, Math.min(1500, stretch * 13 + relVel * 2.2));
+          const accel = Math.max(0, Math.min(850, stretch * 7 + relVel * 1.6)); // softer: guide, don't drag people off
           p.vx += ux * accel * dt;
           p.vy += uy * accel * dt;
           // Soft hard-cap: never let the line stretch absurdly far.
-          if (dist > rest + 95) {
-            const pull = (dist - (rest + 95)) * 0.35;
+          if (dist > rest + 140) {
+            const pull = (dist - (rest + 140)) * 0.18;
             p.x += ux * pull; p.y += uy * pull;
           }
-          p.x += p.vx * dt * 0.35; p.y += p.vy * dt * 0.35;
           // Re-land on platforms after the tug.
           for (const s2 of levelState.platforms || []) {
             if (p.x + p.w > s2.x && p.x < s2.x + s2.w && p.vy >= 0 &&
@@ -1132,19 +1144,17 @@
         if (!local(e.id) || !e.p.onGround) continue;
         const cx = e.p.x + e.p.w / 2;
         for (const cp of party.checkpoints || []) {
-          if (cx > cp + 30 && e.p.safeX < cp) { e.p.safeX = cp; e.p.safeY = 413; }
+          if (cx > cp + 30 && e.p.safeX < cp) { e.p.safeX = cp; e.p.safeY = (cp >= 515 && cp < 745) ? 400 : 413; }
         }
       }
     }
 
     function senderIsHost(d) {
-      const mine = roster.get(myId), theirs = roster.get(d.from);
-      if (!theirs) return false;
-      const active = [...roster.values()].filter(i => !i.disconnectedAt).sort((a, b) => (a.joinOrder - b.joinOrder) || String(a.id).localeCompare(String(b.id)));
-      return active.length > 0 && active[0].id === d.from && (!mine || theirs.joinOrder <= mine.joinOrder);
+      return Boolean(d && d.from && getHostId() === d.from);
     }
     function syncLevelFromHost(d, trustOrder = null) {
       if (d.lvl === undefined || (d.lvl === currentLevel && d.seed === levelSeed)) return false;
+      if (d.lvl === 0 && currentLevel === 0) { levelSeed = d.seed ?? levelSeed; return false; } // lobby: never reset my spot over a seed diff
       rev = Math.max(rev, d.rev || 0);
       loadLevel(d.lvl, true, d.seed, trustOrder || d.trustOrder || d.partyOrder || null);
       return true;
@@ -1166,6 +1176,10 @@
         buildColorPicker(); updateRoomUI(); updateHUD();
         if (isHost()) publishDir();
         return;
+      }
+      if (d.hostId && d.from === d.hostId && currentRoom &&
+          (!currentRoom.hostId || (currentRoom.hostId !== myId && (!roster.has(currentRoom.hostId) || roster.get(currentRoom.hostId).disconnectedAt)))) {
+        currentRoom.hostId = d.hostId;
       }
       const prev = roster.get(d.from);
       const isNewPeer = !prev || Boolean(prev.disconnectedAt);
@@ -1204,6 +1218,17 @@
         if (currentLevel === d.lvl && d.seed === levelSeed) applyPartySnapshot(d.party);
         return;
       }
+      if (d.type === 'party_input' && isHost() && currentLevel === 4 && levelState.party) {
+        const party = levelState.party;
+        if (d.action === 'trampExit' && party.trampId === d.from && !party.aboardId && !party.rescued) {
+          party.trampId = null; party.trampCooldownId = d.from;
+          party.trampCooldownUntil = performance.now() + 1200;
+          const ex = playerById(d.from);
+          if (ex) { ex.transform = 'none'; ex.crouch = false; ex.squashX = 1; ex.squashY = 1; }
+          publishPartyState();
+        }
+        return;
+      }
       if (d.type === 'open' && levelState.door) { levelState.door.open = true; return; }
       if (d.type === 'stats' && d.stats) { stats = d.stats; return; }
       if (d.type === 'boss_cmd' && !isHost() && levelState.boss) {
@@ -1218,7 +1243,7 @@
         // Host is authoritative for level/seed even if our rev counter is stale
         // from a previous room; otherwise the guest stays in the lobby and every
         // later position packet is dropped (frozen body, emotes still arrive).
-        if (senderIsHost(d) || d.rev > rev) { rev = Math.max(rev, d.rev || 0); loadLevel(d.lvl, true, d.seed, d.trustOrder || d.partyOrder || null); }
+        if (senderIsHost(d)) { rev = Math.max(rev, d.rev || 0); loadLevel(d.lvl, true, d.seed, d.trustOrder || d.partyOrder || null); }
         return;
       }
       if (d.type === 'state') {
@@ -1239,6 +1264,8 @@
         if (d.glue !== undefined) p.glue = Boolean(d.glue);
         if (d.ready !== undefined) p.ready = Boolean(d.ready);
         if (d.onGround !== undefined) p.onGround = Boolean(d.onGround);
+        if (d.bounce && !p._bounceSeen && currentLevel === 4 && levelState.party) levelState.party.trampAnimAt = performance.now();
+        p._bounceSeen = Boolean(d.bounce);
         if (['none','tall','flat','glue','stretch','tri','circle','hex','trap','cyl','star'].includes(d.transform)) p.transform = (d.transform === 'stretch' && currentLevel !== 4) ? 'none' : d.transform;
         if (!isHost()) {
           if (d.spike !== undefined) levelState.spikeTimer = d.spike;
@@ -1372,14 +1399,14 @@
         aiBuddy.x = 36 + aiIdx * 54; aiBuddy.y = 413; aiBuddy.safeX = aiBuddy.x; aiBuddy.safeY = 413;
         levelState = {
           platforms: [
-            { x: 0, y: 455, w: 235, h: 120, color: '#EAE3D7' },
-            { x: 295, y: 455, w: 175, h: 120, color: '#EAE3D7' },
+            { x: 0, y: 455, w: 250, h: 120, color: '#EAE3D7' },
+            { x: 285, y: 455, w: 195, h: 120, color: '#EAE3D7' },
             { x: 345, y: 427, w: 64, h: 28, color: '#C9A87C' },   // low step
-            { x: 530, y: 442, w: 175, h: 120, color: '#EAE3D7' },
+            { x: 515, y: 442, w: 200, h: 120, color: '#EAE3D7' },
             { x: 585, y: 402, w: 64, h: 40, color: '#C9A87C' },   // higher step
-            { x: 760, y: 455, w: 240, h: 120, color: '#BBF7D0' }
+            { x: 745, y: 455, w: 255, h: 120, color: '#BBF7D0' }
           ],
-          party: { order, restLen: 62, checkpoints: [36, 310, 545, 775], resetIds: [], resetRev: 0 },
+          party: { order, restLen: 80, checkpoints: [36, 300, 530, 760], resetIds: [], resetRev: 0 },
           door: { x: 905, y: 383, w: 54, h: 72, open: true }
         };
       } else if (n === 6) {
@@ -1575,6 +1602,14 @@
           aiIntent.crouch = cmd.on === undefined ? true : Boolean(cmd.on);
           if (aiIntent.crouch) { aiIntent.targetX = null; aiIntent.jumpToX = null; }
           break;
+        case 'gotoLevel': {
+          const lvl = Number(cmd.lvl);
+          if (!Number.isInteger(lvl) || lvl < 0 || lvl > 11) return { ok: false, error: 'gotoLevel.lvl must be 0..11' };
+          if (currentRoom && !isHost()) return { ok: false, error: 'host_only: only the room host selects the level' };
+          if (inMatch && lvl !== 0) return { ok: false, error: 'in_match: finish or return to lobby first' };
+          loadLevel(lvl);
+          break;
+        }
         case 'wait':
           aiIntent.targetX = null; aiIntent.jumpToX = null; aiIntent.jumpQueued = false; aiIntent.crouch = false;
           break;
@@ -2069,9 +2104,21 @@
       }
       if (currentLevel === 4 && levelState.party) {
         const party = levelState.party;
-        if (party.trampId === myId && !party.aboardId && party.basketPhase !== 'waitTramp' && !party.rescued) {
-          // I am the trampoline cloth stretched between the posts.
-          p.x = 221; p.y = 413; p.vx = 0; p.vy = 0; p.onGround = true; p.transform = 'stretch'; p.crouch = true;
+        if (party.trampId === myId && !party.aboardId && party.basketPhase !== 'waitTramp' && !party.rescued && !party.trampExitPending) {
+          if (inJump) {
+            // Press up: stop being the trampoline, pop back to normal and jump out.
+            party.trampExitPending = true;
+            p.transform = 'none'; p.crouch = false; p.squashX = 0.85; p.squashY = 1.2;
+            p.vy = -510; p.onGround = false; Sound.jump();
+            if (isHost()) {
+              party.trampId = null; party.trampCooldownId = myId;
+              party.trampCooldownUntil = performance.now() + 1200; party.trampExitPending = false;
+              publishPartyState();
+            } else publishRoom({ type: 'party_input', action: 'trampExit' }, 1);
+          } else {
+            // I am the trampoline cloth stretched between the posts.
+            p.x = 221; p.y = 413; p.vx = 0; p.vy = 0; p.onGround = true; p.transform = 'stretch'; p.crouch = true;
+          }
         } else if (party.trampId === myId && p.transform === 'stretch') {
           // Left the cloth (basket/rescued): back to normal size at once.
           p.transform = 'none'; p.crouch = false; p.squashX = 1; p.squashY = 1;
@@ -2080,6 +2127,7 @@
                    p.y + p.h >= 428 && p.y + p.h <= 458) {
           // Land on the cloth: bounce across the cliff, launch speed preserved.
           p.vx = 465; p.vy = -630; p.bounceTimer = 1.2; p.onGround = false;
+          party.trampAnimAt = performance.now(); // cloth deformation animation
           p.squashX = 0.8; p.squashY = 1.25; Sound.jump();
         }
         if (p.x > 650) { p.safeX = 700; p.safeY = 413; }
@@ -2203,7 +2251,7 @@
         syncTick += dt;
         if (syncTick > 0.06) {
           syncTick = 0;
-          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, onGround: me.onGround, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}), ...([2,3,4,5].includes(currentLevel) && isHost() ? { party: partySnapshot() } : {}) });
+          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, onGround: me.onGround, bounce: me.bounceTimer > 0 ? 1 : 0, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}), ...([2,3,4,5].includes(currentLevel) && isHost() ? { party: partySnapshot() } : {}) });
         }
         dirTick += dt;
         if (dirTick > 2.5) {
@@ -2284,7 +2332,9 @@
       ctx.fillStyle = '#FFFDF9'; ctx.fillRect(0, 0, VW, VH);
 
       for (const pl of levelState.platforms || []) {
-        roundRect(pl.x, pl.y, pl.w, pl.h, 8);
+        // Cliff faces are empty: draw only the top slab, no colored fill
+        // hanging below it (it read as water filling the chasm).
+        roundRect(pl.x, pl.y, pl.w, Math.min(pl.h, 24), 8);
         ctx.fillStyle = pl.color; ctx.fill();
       }
 
@@ -2395,8 +2445,6 @@
         const party = levelState.party;
         const basket = party.basket;
         ctx.save();
-        // Cliff shading
-        ctx.fillStyle = 'rgba(63,58,52,0.10)'; ctx.fillRect(300, 455, 350, 108);
         // Two posts + trampoline cloth (the sacrificed jelly crouches into the cloth)
         ctx.strokeStyle = '#92400E'; ctx.lineWidth = 12; ctx.lineCap = 'round';
         for (const px of [198, 282]) {
@@ -2408,8 +2456,12 @@
         const clothActive = tramp && !party.aboardId && !party.rescued && party.basketPhase !== 'waitTramp';
         ctx.strokeStyle = clothActive ? tramp.borderColor : 'rgba(220,38,38,0.35)';
         ctx.lineWidth = clothActive ? 10 : 5;
+        // Bounce deformation: cloth dips, springs past flat, settles (damped).
+        let clothDip = clothActive ? 442 : 428;
+        const animAge = party.trampAnimAt ? (performance.now() - party.trampAnimAt) / 1000 : 9;
+        if (clothActive && animAge < 0.7) clothDip += 30 * Math.sin(animAge * 26) * Math.exp(-animAge * 6.5);
         ctx.beginPath(); ctx.moveTo(198, 412);
-        ctx.quadraticCurveTo(240, clothActive ? 442 : 428, 282, 412); ctx.stroke();
+        ctx.quadraticCurveTo(240, clothDip, 282, 412); ctx.stroke();
         // Weight button on far side (needs everyone except the trampoline jelly)
         roundRect(745, 441, 110, 14, 7);
         ctx.fillStyle = party.buttonFull ? '#22C55E' : '#F59E0B'; ctx.fill();
@@ -2674,11 +2726,11 @@
       const id = 'r_' + Math.random().toString(36).slice(2, 9);
       document.getElementById('create-room-modal').classList.add('hidden');
       document.getElementById('room-list-overlay').classList.add('hidden');
-      enterRoom({ id, name, nameKey: rawName ? null : 'defaultRoom', maxPlayers, pwd, joinOrder: Date.now() });
+      enterRoom({ id, name, nameKey: rawName ? null : 'defaultRoom', maxPlayers, pwd, hostId: myId, joinOrder: Date.now() });
     });
     document.getElementById('btn-quick-solo').addEventListener('click', () => {
       document.getElementById('room-list-overlay').classList.add('hidden');
-      enterRoom({ id: 'solo_' + Math.random().toString(36).slice(2, 7), name: t().soloRoom, nameKey: 'soloRoom', maxPlayers: 6, pwd: '', joinOrder: Date.now() });
+      enterRoom({ id: 'solo_' + Math.random().toString(36).slice(2, 7), name: t().soloRoom, nameKey: 'soloRoom', maxPlayers: 6, pwd: '', hostId: myId, joinOrder: Date.now() });
     });
     document.getElementById('btn-pwd-cancel').addEventListener('click', () => { pendingJoinRoom = null; document.getElementById('pwd-modal').classList.add('hidden'); });
     document.getElementById('btn-pwd-ok').addEventListener('click', () => {
@@ -2687,7 +2739,7 @@
       const r = pendingJoinRoom; pendingJoinRoom = null;
       document.getElementById('pwd-modal').classList.add('hidden');
       document.getElementById('room-list-overlay').classList.add('hidden');
-      enterRoom({ id: r.id, name: r.name, nameKey: r.nameKey || null, nameSuffix: r.nameSuffix || '', maxPlayers: r.maxPlayers, pwd: r.pwd, joinOrder: Date.now() });
+      enterRoom({ id: r.id, name: r.name, nameKey: r.nameKey || null, nameSuffix: r.nameSuffix || '', maxPlayers: r.maxPlayers, pwd: r.pwd, hostId: r.hostId || null, joinOrder: Date.now() });
     });
 
     document.querySelectorAll('.lvl-pill').forEach(btn => btn.addEventListener('click', () => {
