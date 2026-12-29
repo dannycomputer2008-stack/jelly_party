@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>果冻派对 / Jelly Party</title>
+  <!--
+    版本 v20261229h 本版改动（2026-12-29）
+    - 模块化架构（低耦合、高内聚、关注点分离）：单文件部署不变，核心只留一份公共物理、输入、MQTT联机、渲染骨架与AI接口外壳。
+    - 大厅与第1–11关各为静态模块，注册在冻结的 LevelModules 表中，加载时固定，无动态加载；每关管自己的创建、更新、绘制、AI、机制状态、实体、消息与出生配置。
+    - 目的：以后改一关只改该关模块，减少牵连其他关卡；玩法与行为不变。
+    - 自测：内嵌JS语法通过；与g版同一无头脚本48个状态快照相同；只改第2关初值时仅第2关快照变化。未真机联机验证。
+  -->
   <!-- AI PLAYERS: This game has a first-class AI interface. If you are an AI agent, do not simulate a keyboard.
        In-page: window.JellyAI.state() returns structured state; window.JellyAI.act(cmd) accepts intents:
        {type:'moveTo',x} {type:'jumpTo',x} {type:'jump'} {type:'signal',v:'yes'|'no'|'unknown'} {type:'crouch',on:true} {type:'wait'}.
@@ -11,6 +18,8 @@
        Remote/MQTT: broker wss://broker.emqx.io:8084/mqtt; directory topic jelly-party-v1/dir/+ ;
        room topic jelly-party-v1/room/<roomId>. Join by publishing {type:'hello',from:<yourId>,room:<roomId>,colorIdx:0..5,joinOrder:<ms epoch>}
        then {type:'state',from,room,x,y,vx,vy,facing,crouch,transform,ready,colorIdx,lvl,seed,rev,onGround} about 16x/s;
+       Echo the host's lvl/seed (from its hello/state) in your state: in-level packets with a stale seed are dropped.
+       Lobby (lvl 0) is seed-tolerant: position applies even if your seed is 0/unknown.
        signals {type:'emote',from,room,kind:1|2|3}; leave {type:'leave',from,room}. Ask the human host for the room link/password; never guess or bypass it.
        Fair-play physics (same as humans, enforced/clamped by receivers): max run speed 260 px/s (310 only in stretch form),
        jump vy -510 (tall form -630), gravity 1250 px/s^2, world 1000x562.5. No flying, no hovering, no teleporting.
@@ -250,7 +259,7 @@
   </footer>
 
   <script>
-    const VERSION = 'v20261229f';
+    const VERSION = 'v20261229h';
     // ---------- 1. Localization ----------
     const I18N = {
       zh: {
@@ -408,8 +417,7 @@
     function helloPayload(reply = false) {
       return { type: 'hello', ...(reply ? { reply: true } : {}), colorIdx: me.colorIdx, joinOrder: roster.get(myId)?.joinOrder,
         lvl: currentLevel, seed: levelSeed, rev,
-        ...(currentLevel === 1 && levelState.trust ? { trustOrder: [...levelState.trust.order] } : {}),
-        ...([2,3,4,5].includes(currentLevel) && levelState.party ? { partyOrder: [...levelState.party.order] } : {}) };
+        ...(LevelModules[currentLevel]?.orderField?.() || {}) };
     }
     function publishDir() {
       if (!client || !client.connected || !currentRoom || !isHost()) return;
@@ -609,7 +617,7 @@
     const aiActive = () => isSoloMode() && activeHumanCount() === 1;
     const effectivePlayerCount = () => {
       const humans = activeHumanCount();
-      return (aiActive() && currentLevel >= 0 && currentLevel <= 5) ? 2 : humans;
+      return (aiActive() && LevelModules[currentLevel]?.aiBuddy) ? 2 : humans;
     };
 
     // ---------- Level 1 “信任” helpers ----------
@@ -911,11 +919,7 @@
         me.x = 70 + idx * 45; me.y = 413; me.vx = 0; me.vy = 0;
         Sound.fail();
       }
-      // Basket carries its passenger on guests too.
-      if (currentLevel === 4 && prevBasketX !== null && party.basket) {
-        const dx = party.basket.x - prevBasketX;
-        if (dx && party.aboardId === myId) me.x += dx;
-      }
+      LevelModules[currentLevel]?.onApplyPartySnapshot?.(party, prevBasketX);
     }
     function drumReset(entry, party) {
       party.resetIds = [entry.id];
@@ -926,11 +930,8 @@
       stats.deaths[entry.id] = (stats.deaths[entry.id] || 0) + 1;
       publishPartyState();
     }
-    function updateParty(dt) {
-      if (![2,3,4,5].includes(currentLevel) || !levelState.party) return;
-      const party = levelState.party;
+    function tickLevel2(dt, party) {
       // Local drum sound/animation clock on every client (host phase is truth).
-      if (currentLevel === 2) {
         party.beatTimer = (party.beatTimer || 0) + dt;
         const beatEvery = 0.42 / (party.speed || 1);
         if (party.phase === 'go' && party.beatTimer >= beatEvery) {
@@ -938,29 +939,16 @@
           beep(92, 0.16, 'sine', 0.16, 55); beep(240, 0.05, 'triangle', 0.05);
         }
         if (party.phase === 'stop') party.beatTimer = 0;
+    }
+    function guestTickLevel4(dt, party) {
+      if (party.basket && party.basketTargetX !== undefined) {
+        const dx = Math.max(-170 * dt, Math.min(170 * dt, party.basketTargetX - party.basket.x));
+        party.basket.x += dx;
+        if (party.aboardId === myId) me.x += dx;
       }
-      if (!isHost()) {
-        // Guests extrapolate timers between host snapshots.
-        if (party.phaseTimer !== undefined) party.phaseTimer = Math.max(0, party.phaseTimer - dt);
-        if (currentLevel === 4 && party.basket && party.basketTargetX !== undefined) {
-          const dx = Math.max(-170 * dt, Math.min(170 * dt, party.basketTargetX - party.basket.x));
-          party.basket.x += dx;
-          if (party.aboardId === myId) me.x += dx;
-        }
-        return;
-      }
-      const active = partyActiveEntries();
-      if (!active.length) return;
-      const clean = sanitizeTrustOrder(party.order);
-      // Rejoiners get a new id and are not in the old order: append every
-      // active player missing from it, or e.g. the L5 rope never re-links.
-      for (const info of [...roster.values()].sort((a, b) => a.joinOrder - b.joinOrder)) {
-        if (!info.disconnectedAt && !clean.includes(info.id)) clean.push(info.id);
-      }
-      if (aiActive() && !clean.includes('ai')) clean.push('ai');
-      if (clean.length && clean.join() !== party.order.join()) { party.order = clean.slice(0, 6); publishPartyState(); }
+    }
+    function hostUpdateLevel2(dt, party, active) {
 
-      if (currentLevel === 2) {
         // 鼓点时机: go = must move, stop = must freeze (0.45s grace for latency)
         party.phaseTimer -= dt;
         party.phaseAge = (party.phaseAge || 0) + dt;
@@ -1000,7 +988,9 @@
           if (levelState.door) levelState.door.open = true;
           triggerLevelClear();
         }
-      } else if (currentLevel === 3) {
+    }
+    function hostUpdateLevel3(dt, party, active) {
+
         // 记忆: one random leader sees solid/hollow; everyone follows = clear.
         if (party.phase !== 'done' && !active.some(e => e.id === party.selectedId)) {
           party.selectedId = active[Math.floor(Math.random() * active.length)].id;
@@ -1051,7 +1041,9 @@
         } else if (party.phase === 'done' && active.every(e => hitsDoor(e.p, levelState.door))) {
           triggerLevelClear();
         }
-      } else if (currentLevel === 4) {
+    }
+    function hostUpdateLevel4(dt, party, active) {
+
         // 牺牲蹦床 + 吊篮 (slingshot idea kept in README, replaced in game)
         const basket = party.basket;
         // A jelly actively crouches between the two posts to become the cloth.
@@ -1115,7 +1107,9 @@
         if (levelState.door && levelState.door.open && active.every(e => hitsDoor(e.p, levelState.door))) {
           triggerLevelClear();
         }
-      } else if (currentLevel === 5) {
+    }
+    function hostUpdateLevel5(dt, party, active) {
+
         // 连结绳子: rope forces are applied locally per client (applyRope);
         // host only judges everyone reaching the door together.
         // Everyone reaching the door area together clears; exact door overlap
@@ -1124,7 +1118,29 @@
           if (levelState.door) levelState.door.open = true;
           triggerLevelClear();
         }
+    }
+    function updateParty(dt) {
+      if (![2,3,4,5].includes(currentLevel) || !levelState.party) return;
+      const party = levelState.party;
+      LevelModules[currentLevel]?.tick?.(dt, party);
+      if (!isHost()) {
+        // Guests extrapolate timers between host snapshots.
+        if (party.phaseTimer !== undefined) party.phaseTimer = Math.max(0, party.phaseTimer - dt);
+        LevelModules[currentLevel]?.guestTick?.(dt, party);
+        return;
       }
+      const active = partyActiveEntries();
+      if (!active.length) return;
+      const clean = sanitizeTrustOrder(party.order);
+      // Rejoiners get a new id and are not in the old order: append every
+      // active player missing from it, or e.g. the L5 rope never re-links.
+      for (const info of [...roster.values()].sort((a, b) => a.joinOrder - b.joinOrder)) {
+        if (!info.disconnectedAt && !clean.includes(info.id)) clean.push(info.id);
+      }
+      if (aiActive() && !clean.includes('ai')) clean.push('ai');
+      if (clean.length && clean.join() !== party.order.join()) { party.order = clean.slice(0, 6); publishPartyState(); }
+
+      LevelModules[currentLevel]?.hostUpdate?.(dt, party, active);
     }
 
     // Level 5 rope: adjacent jellies in party order are threaded on one line.
@@ -1180,6 +1196,53 @@
     function senderIsHost(d) {
       return Boolean(d && d.from && getHostId() === d.from);
     }
+    // Level message handlers: each module owns its wire types; the core
+    // router above only dispatches. Return true when the message is consumed.
+    function onMessageLevel1(d) {
+      if (d.type === 'trust_input' && isHost() && currentLevel === 1 && d.lvl === currentLevel && d.seed === levelSeed) {
+        handleTrustSignal(d.from, d.kind); return true;
+      }
+      if (d.type === 'trust_cmd' && !isHost() && d.lvl === 1) {
+        if (currentLevel !== 1 || d.seed !== levelSeed) syncLevelFromHost(d, d.trust && d.trust.order);
+        if (currentLevel === 1 && d.seed === levelSeed) applyTrustSnapshot(d.trust);
+        return true;
+      }
+      return false;
+    }
+    function onMessageParty(d) {
+      if (d.type === 'party_cmd' && !isHost() && [2,3,4,5].includes(d.lvl)) {
+        if (currentLevel !== d.lvl || d.seed !== levelSeed) syncLevelFromHost(d, d.party && d.party.order);
+        if (currentLevel === d.lvl && d.seed === levelSeed) applyPartySnapshot(d.party);
+        return true;
+      }
+      return false;
+    }
+    function onMessageLevel4(d) {
+      if (onMessageParty(d)) return true;
+      if (d.type === 'party_input' && isHost() && currentLevel === 4 && levelState.party) {
+        const party = levelState.party;
+        if (d.action === 'trampExit' && party.trampId === d.from && !party.aboardId && !party.rescued) {
+          party.trampId = null; party.trampCooldownId = d.from;
+          party.trampCooldownUntil = performance.now() + 1200;
+          const ex = playerById(d.from);
+          if (ex) { ex.transform = 'none'; ex.crouch = false; ex.squashX = 1; ex.squashY = 1; }
+          publishPartyState();
+        }
+        return true;
+      }
+      return false;
+    }
+    function onMessageLevel11(d) {
+      if (d.type === 'boss_cmd' && !isHost() && levelState.boss) {
+        Object.assign(levelState.boss, d.boss);
+        return true;
+      }
+      if (d.type === 'boss_input' && isHost() && levelState.boss) {
+        handleBossInput(d.from, d.action, d.payload);
+        return true;
+      }
+      return false;
+    }
     function syncLevelFromHost(d, trustOrder = null) {
       if (d.lvl === undefined || (d.lvl === currentLevel && d.seed === levelSeed)) return false;
       if (d.lvl === 0 && currentLevel === 0) { levelSeed = d.seed ?? levelSeed; return false; } // lobby: never reset my spot over a seed diff
@@ -1233,40 +1296,10 @@
       if (d.type === 'color') { if (!colorLocked) { buildColorPicker(); updateRoomUI(); } return; }
       if (d.type === 'emote') { triggerEmote(p, d.kind, d.emph, true, d.from); return; }
       if (d.type === 'valve') { applyValve(d.idx, true); return; }
-      if (d.type === 'trust_input' && isHost() && currentLevel === 1 && d.lvl === currentLevel && d.seed === levelSeed) {
-        handleTrustSignal(d.from, d.kind); return;
-      }
-      if (d.type === 'trust_cmd' && !isHost() && d.lvl === 1) {
-        if (currentLevel !== 1 || d.seed !== levelSeed) syncLevelFromHost(d, d.trust && d.trust.order);
-        if (currentLevel === 1 && d.seed === levelSeed) applyTrustSnapshot(d.trust);
-        return;
-      }
-      if (d.type === 'party_cmd' && !isHost() && [2,3,4,5].includes(d.lvl)) {
-        if (currentLevel !== d.lvl || d.seed !== levelSeed) syncLevelFromHost(d, d.party && d.party.order);
-        if (currentLevel === d.lvl && d.seed === levelSeed) applyPartySnapshot(d.party);
-        return;
-      }
-      if (d.type === 'party_input' && isHost() && currentLevel === 4 && levelState.party) {
-        const party = levelState.party;
-        if (d.action === 'trampExit' && party.trampId === d.from && !party.aboardId && !party.rescued) {
-          party.trampId = null; party.trampCooldownId = d.from;
-          party.trampCooldownUntil = performance.now() + 1200;
-          const ex = playerById(d.from);
-          if (ex) { ex.transform = 'none'; ex.crouch = false; ex.squashX = 1; ex.squashY = 1; }
-          publishPartyState();
-        }
-        return;
-      }
+      if (LevelModules[d.lvl ?? currentLevel]?.onMessage?.(d)) return;
       if (d.type === 'open' && levelState.door) { levelState.door.open = true; return; }
       if (d.type === 'stats' && d.stats) { stats = d.stats; return; }
-      if (d.type === 'boss_cmd' && !isHost() && levelState.boss) {
-        Object.assign(levelState.boss, d.boss);
-        return;
-      }
-      if (d.type === 'boss_input' && isHost() && levelState.boss) {
-        handleBossInput(d.from, d.action, d.payload);
-        return;
-      }
+      if (LevelModules[11].onMessage(d)) return;
       if (d.type === 'level') {
         // Host is authoritative for level/seed even if our rev counter is stale
         // from a previous room; otherwise the guest stays in the lobby and every
@@ -1275,11 +1308,16 @@
         return;
       }
       if (d.type === 'state') {
-        if (d.lvl !== undefined && (d.lvl !== currentLevel || d.seed !== levelSeed)) {
+        if (d.lvl !== undefined && (d.lvl !== currentLevel || d.seed !== levelSeed) &&
+            !(currentLevel === 0 && d.lvl === 0)) {
           // Stale packet from the previous level/seed (or a restart we have
           // not loaded yet): never apply its position. Accepting it put peer
           // bodies back at the old door and the L5 rope hauled everyone to
           // the middle; on restart it kept peers at their pre-restart spot.
+          // Exception: the lobby (lvl 0) has no seed-driven mechanics, so a
+          // guest that has not learned the host seed yet (seed 0/unknown,
+          // e.g. a fresh MQTT AI client) still moves instead of freezing
+          // mid-air on the host screen. In-level seed checks stay strict.
           if (!isHost() && senderIsHost(d)) syncLevelFromHost(d);
           return;
         }
@@ -1303,14 +1341,13 @@
         if (d.glue !== undefined) p.glue = Boolean(d.glue);
         if (d.ready !== undefined) p.ready = Boolean(d.ready);
         if (d.onGround !== undefined) p.onGround = Boolean(d.onGround);
-        if (d.bounce && !p._bounceSeen && currentLevel === 4 && levelState.party) levelState.party.trampAnimAt = performance.now();
+        LevelModules[currentLevel]?.onPeerState?.(d, p);
         p._bounceSeen = Boolean(d.bounce);
-        if (['none','tall','flat','glue','stretch','tri','circle','hex','trap','cyl','star'].includes(d.transform)) p.transform = (d.transform === 'stretch' && currentLevel !== 4) ? 'none' : d.transform;
+        if (['none','tall','flat','glue','stretch','tri','circle','hex','trap','cyl','star'].includes(d.transform)) p.transform = LevelModules[currentLevel]?.mapPeerTransform?.(d.transform) ?? (d.transform === 'stretch' ? 'none' : d.transform);
         if (!isHost()) {
           if (d.spike !== undefined) levelState.spikeTimer = d.spike;
           if (d.laser !== undefined) levelState.laserTimer = d.laser;
-          if (currentLevel === 1 && d.seed === levelSeed && d.from === getHostId() && d.trust) applyTrustSnapshot(d.trust);
-          if ([2,3,4,5].includes(currentLevel) && d.seed === levelSeed && d.from === getHostId() && d.party) applyPartySnapshot(d.party);
+          if (d.seed === levelSeed && d.from === getHostId()) LevelModules[currentLevel]?.applyStateSnapshot?.(d);
         }
       }
       if (isNewPeer) {
@@ -1339,26 +1376,9 @@
       stats.lastEnter[lvl] = myId;
     }
 
-    function loadLevel(n, fromRemote = false, seed = (Math.imul(levelSeed, 1103515245) + 12345 + n) >>> 0, trustOrder = null) {
-      levelSeed = seed;
-      if (!fromRemote) rev++;
-      let a = seed;
-      const rand = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    // ---------- Level modules: create (one per level, verbatim bodies) ----------
+    function createLevel0(rand, count, trustOrder) {
 
-      currentLevel = n;
-      inMatch = n >= 1 && n <= 11;
-      colorLocked = inMatch; if (inMatch && currentRoom) saveColorFor(currentRoom.id, me.colorIdx);
-      levelClearTimer = 0;
-      lobbyCountdown = 0;
-      particles = []; pulseRings = [];
-      me.vx = 0; me.vy = 0; me.bubbleTimer = 0; me.ready = false; me.emote = null; me.transform = 'none'; me.glue = false;
-      aiIntent.targetX = null; aiIntent.jumpToX = null; aiIntent.jumpQueued = false; aiIntent.crouch = false;
-      aiBuddy.vx = 0; aiBuddy.vy = 0; aiBuddy.bubbleTimer = 0; aiBuddy.ready = false; aiBuddy.emote = null; aiBuddy.transform = 'none';
-
-      document.getElementById('color-picker-bar').classList.toggle('hidden', n !== 0);
-      const count = effectivePlayerCount();
-
-      if (n === 0) {
         me.x = 220; me.y = 400; me.safeX = 220; me.safeY = 400;
         aiBuddy.x = 320; aiBuddy.y = 400; aiBuddy.safeX = 320; aiBuddy.safeY = 400;
         levelState = {
@@ -1370,7 +1390,9 @@
           ],
           door: { x: 890, y: 393, w: 54, h: 72, open: false }
         };
-      } else if (n === 1) {
+    }
+    function createLevel1(rand, count, trustOrder) {
+
         // 1. 信任：千里眼先过桥，站稳发 ✓ 后目标板才对盲人安全；颜色仅作视觉区分。
         const order = trustOrderIds(trustOrder);
         const crossings = order.length <= 4 ? 4 : order.length;
@@ -1388,7 +1410,9 @@
         resetTrustRespawns();
         me.x = me.safeX; me.y = me.safeY;
         if (order.includes('ai')) { aiBuddy.x = aiBuddy.safeX; aiBuddy.y = aiBuddy.safeY; }
-      } else if (n === 2) {
+    }
+    function createLevel2(rand, count, trustOrder) {
+
         // 2. 时机（鼓点）：鼓响必须走，鼓停必须停；到门口免疫，最后一人到通关
         const order = partyOrderIds(trustOrder);
         me.x = 70; me.y = 413; me.safeX = 70; me.safeY = 413;
@@ -1398,7 +1422,9 @@
           party: { order, phase: 'go', phaseTimer: 1.4, phaseAge: 0, speed: 1, immune: [], resetIds: [], resetRev: 0, beatTimer: 0 },
           door: { x: 895, y: 383, w: 54, h: 72, open: true }
         };
-      } else if (n === 3) {
+    }
+    function createLevel3(rand, count, trustOrder) {
+
         // 3. 记忆：随机一人看四块板实/空带路，队友跟踩过去即过关，不轮流
         const order = partyOrderIds(trustOrder);
         me.x = 45; me.y = 413; me.safeX = 45; me.safeY = 413;
@@ -1410,7 +1436,9 @@
             phase: 'count', phaseTimer: 4, resetIds: [], resetRev: 0 },
           door: { x: 905, y: 383, w: 54, h: 72, open: false }
         };
-      } else if (n === 4) {
+    }
+    function createLevel4(rand, count, trustOrder) {
+
         // 4. 牺牲（蹦床+吊篮）：一人两柱之间下蹲变蹦床布，队友跳蹦床过悬崖；
         // 对岸全员站按钮，天花板吊篮（按钮正上方）滑来接蹦床者，队友下按钮送回
         const order = partyOrderIds(trustOrder);
@@ -1428,7 +1456,9 @@
             resetIds: [], resetRev: 0 },
           door: { x: 905, y: 383, w: 54, h: 72, open: false }
         };
-      } else if (n === 5) {
+    }
+    function createLevel5(rand, count, trustOrder) {
+
         // 5. 连结（绳子）：所有果冻穿在一根线上，一起走跳过障碍；
         // 一人跳会拉线抬高后面的人，中间的人被两边拉住跳不高，必须配合。
         const order = partyOrderIds(trustOrder);
@@ -1461,7 +1491,9 @@
           party: { order, restLen: 40, checkpoints: [36, 290, 550, 790], resetIds: [], resetRev: 0 },
           door: { x: 905, y: 383, w: 54, h: 72, open: true }
         };
-      } else if (n === 6) {
+    }
+    function createLevel6(rand, count, trustOrder) {
+
         // 6. 超载电梯（批次随人数）
         const targetBatch = Math.max(1, Math.floor(count / 2));
         me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
@@ -1470,7 +1502,9 @@
           elevator: { x: 430, y: 400, w: 140, h: 60, targetY: 220, rising: false, done: false, targetBatch },
           door: { x: 895, y: 388, w: 54, h: 72, open: false }
         };
-      } else if (n === 7) {
+    }
+    function createLevel7(rand, count, trustOrder) {
+
         // 7. 木头人（巡逻灯指挥走停）
         me.x = 70; me.y = 400; me.safeX = 70; me.safeY = 400;
         levelState = {
@@ -1478,7 +1512,9 @@
           lightTimer: 0, lightCycle: 3.4, isRedLight: false,
           door: { x: 895, y: 388, w: 54, h: 72, open: true }
         };
-      } else if (n === 8) {
+    }
+    function createLevel8(rand, count, trustOrder) {
+
         // 8. 镜像大厅（两队隔墙互指 + 限时 + 模具机变身）
         me.x = 90; me.y = 400; me.safeX = 90; me.safeY = 400;
         levelState = {
@@ -1487,7 +1523,9 @@
           mold: { x: 240, y: 375, w: 52, h: 85, shape: 'hex' },
           door: { x: 895, y: 388, w: 54, h: 72, open: true }
         };
-      } else if (n === 9) {
+    }
+    function createLevel9(rand, count, trustOrder) {
+
         // 9. 心跳合拍（2-3人全员合拍，4-6人允许1人失误，时间窗放宽+连败放宽）
         const tol = count >= 4 ? 1 : 0;
         me.x = 120; me.y = 400; me.safeX = 120; me.safeY = 400;
@@ -1496,7 +1534,9 @@
           beatTimer: 0, beatPeriod: 1.6, progress: 0, goal: 4, tol,
           door: { x: 895, y: 388, w: 54, h: 72, open: false }
         };
-      } else if (n === 10) {
+    }
+    function createLevel10(rand, count, trustOrder) {
+
         // 10. 默契桥（综合盲桥 + 蜂蜜黏合 + 绳子荡沟/炮弹风机关）
         me.x = 80; me.y = 390; me.safeX = 80; me.safeY = 390;
         levelState = {
@@ -1506,7 +1546,9 @@
           cannonTarget: { x: 820, y: 260, r: 26 },
           door: { x: 895, y: 383, w: 54, h: 72, open: false }
         };
-      } else if (n === 11) {
+    }
+    function createLevel11(rand, count, trustOrder) {
+
         // 11. BOSS 战：果冻巨人打怪兽（9格血/3阶段，头顶3心，猜拳全员可见）
         me.x = 240; me.y = 390; me.safeX = 240; me.safeY = 390;
         levelState = {
@@ -1520,39 +1562,136 @@
             roles: computeBossRoles(count)
           }
         };
-      }
+    }
 
+    // ---------- Architecture (v20261229h): core + level modules ----------
+    // Single-file deployment stays. The CORE owns shared physics, input,
+    // MQTT networking, rendering skeleton and the AI interface shell.
+    // Each LEVEL is one module below: create / update / draw / ai /
+    // mechanism / solids / message handlers for that level only.
+    // To change a level, edit its module functions (createLevelN,
+    // hostUpdateLevelN, drawLevelN, aiLevelN, ...) and nothing else.
+    // Levels 2-5 share the party snapshot sync (core networking) but each
+    // owns its host logic, AI, drawing and mechanism state.
+    // STATIC modules: every module is fixed in this file at load time.
+    // No dynamic import, fetch or eval loads level code; changing one
+    // level's module functions cannot change another level's behavior.
+    const partyOrderField = () => levelState.party ? { partyOrder: [...levelState.party.order] } : {};
+    const partyOrderOf = () => levelState.party && levelState.party.order;
+    const partyStateSnapshot = () => isHost() ? { party: partySnapshot() } : {};
+    const partyApplySnapshot = (d) => { if (d.party) applyPartySnapshot(d.party); };
+    const aiPartyLevel = (dt) => {
+      if (!levelState.party || !aiActive()) return false;
+      updatePartyAI(dt);
+      return true;
+    };
+    const LevelModules = {
+      0: { aiBuddy: true, create: createLevel0, update: updateLevel0, draw: drawLevel0, ai: aiLevel0 },
+      1: { aiBuddy: true, create: createLevel1, update: updateTrust, draw: drawLevel1, drawOverlay: drawLevel1Overlay,
+           ai: aiLevel1, mechanism: mechanismLevel1, solids: solidsLevel1,
+           spawn: { slot: true }, afterSpawn: resetTrustRespawns,
+           order: () => levelState.trust && levelState.trust.order,
+           orderField: () => levelState.trust ? { trustOrder: [...levelState.trust.order] } : {},
+           onEnter: publishTrustState, onMessage: onMessageLevel1,
+           stateSnapshot: () => isHost() ? { trust: trustSnapshot() } : {},
+           applyStateSnapshot: (d) => { if (d.trust) applyTrustSnapshot(d.trust); },
+           onSignal: onSignalLevel1, onLand: onLandLevel1 },
+      2: { aiBuddy: true, noFog: true, create: createLevel2, update: updateParty, tick: tickLevel2, hostUpdate: hostUpdateLevel2,
+           draw: drawLevel2, ai: aiPartyLevel, aiParty: aiLevel2, mechanism: mechanismLevel2,
+           spawn: { base: 70 }, order: partyOrderOf, orderField: partyOrderField,
+           onEnter: publishPartyState, onMessage: onMessageParty,
+           stateSnapshot: partyStateSnapshot, applyStateSnapshot: partyApplySnapshot,
+           beforeSolids: beforeSolidsLevel2 },
+      3: { aiBuddy: true, noFog: true, create: createLevel3, update: updateParty, hostUpdate: hostUpdateLevel3,
+           draw: drawLevel3, ai: aiPartyLevel, aiParty: aiLevel3, mechanism: mechanismLevel3,
+           solids: solidsLevel3, spawn: { base: 36, maxStep: 24, fitW: 92 },
+           order: partyOrderOf, orderField: partyOrderField,
+           onEnter: publishPartyState, onMessage: onMessageParty,
+           stateSnapshot: partyStateSnapshot, applyStateSnapshot: partyApplySnapshot },
+      4: { aiBuddy: true, noFog: true, create: createLevel4, update: updateParty, guestTick: guestTickLevel4, hostUpdate: hostUpdateLevel4,
+           draw: drawLevel4, ai: aiPartyLevel, aiParty: aiLevel4, mechanism: mechanismLevel4,
+           solids: solidsLevel4, spawn: { base: 70, fitW: 180 },
+           order: partyOrderOf, orderField: partyOrderField,
+           onEnter: publishPartyState, onMessage: onMessageLevel4,
+           stateSnapshot: partyStateSnapshot, applyStateSnapshot: partyApplySnapshot,
+           beforeSolids: beforeSolidsLevel4, afterSolids: afterSolidsLevel4,
+           onPeerState: (d, p) => { if (d.bounce && !p._bounceSeen && levelState.party) levelState.party.trampAnimAt = performance.now(); },
+           mapPeerTransform: (tr) => tr,
+           onApplyPartySnapshot: (party, prevBasketX) => {
+             // Basket carries its passenger on guests too.
+             if (prevBasketX !== null && party.basket) {
+               const dx = party.basket.x - prevBasketX;
+               if (dx && party.aboardId === myId) me.x += dx;
+             }
+           } },
+      5: { aiBuddy: true, noFog: true, create: createLevel5, update: updateParty, hostUpdate: hostUpdateLevel5, afterPlayer: applyRope,
+           draw: drawLevel5, drawMid: drawLevel5Rope, ai: aiPartyLevel, aiParty: aiLevel5,
+           mechanism: mechanismLevel5, spawn: { base: 36, maxStep: 40, fitW: 110 },
+           order: partyOrderOf, orderField: partyOrderField,
+           onEnter: publishPartyState, onMessage: onMessageParty,
+           stateSnapshot: partyStateSnapshot, applyStateSnapshot: partyApplySnapshot },
+      6: { create: createLevel6, update: updateLevel6, draw: drawLevel6, spawn: { base: 90, y: 400 } },
+      7: { create: createLevel7, update: updateLevel7, draw: drawLevel7, spawn: { base: 70, y: 400 } },
+      8: { create: createLevel8, update: updateLevel8, draw: drawLevel8, spawn: { base: 90, y: 400 },
+           beforeSolids: beforeSolidsLevel8 },
+      9: { create: createLevel9, update: updateLevel9, draw: drawLevel9, spawn: { base: 120, y: 400 } },
+      10: { create: createLevel10, update: updateLevel10, draw: drawLevel10, spawn: { base: 80, y: 390 },
+            beforeSolids: beforeSolidsLevel10 },
+      11: { noFog: true, create: createLevel11, alwaysUpdate: updateBoss, draw: drawLevel11,
+            spawn: { base: 240, y: 390 }, onMessage: onMessageLevel11,
+            onLocalSignal: onLocalSignalLevel11, onJumpKey: () => sendBossAction('block_or_bounce') },
+    };
+    Object.values(LevelModules).forEach(Object.freeze);
+    Object.freeze(LevelModules);
+
+    function loadLevel(n, fromRemote = false, seed = (Math.imul(levelSeed, 1103515245) + 12345 + n) >>> 0, trustOrder = null) {
+      levelSeed = seed;
+      if (!fromRemote) rev++;
+      let a = seed;
+      const rand = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+      currentLevel = n;
+      inMatch = n >= 1 && n <= 11;
+      colorLocked = inMatch; if (inMatch && currentRoom) saveColorFor(currentRoom.id, me.colorIdx);
+      levelClearTimer = 0;
+      lobbyCountdown = 0;
+      particles = []; pulseRings = [];
+      me.vx = 0; me.vy = 0; me.bubbleTimer = 0; me.ready = false; me.emote = null; me.transform = 'none'; me.glue = false;
+      aiIntent.targetX = null; aiIntent.jumpToX = null; aiIntent.jumpQueued = false; aiIntent.crouch = false;
+      aiBuddy.vx = 0; aiBuddy.vy = 0; aiBuddy.bubbleTimer = 0; aiBuddy.ready = false; aiBuddy.emote = null; aiBuddy.transform = 'none';
+
+      document.getElementById('color-picker-bar').classList.toggle('hidden', n !== 0);
+      const count = effectivePlayerCount();
+
+      LevelModules[n]?.create?.(rand, count, trustOrder);
       if (n >= 1) {
         // Restart / level entry rule (Danny 2026-12-29): EVERY jelly goes
         // back to the initial left board, peer bodies on this screen too —
         // not just me/AI. Leaving peers at their old spot made restart look
         // un-reset and let the L5 rope drag people off the left board.
-        const orderIds = (levelState.trust && levelState.trust.order) ||
-          (levelState.party && levelState.party.order) ||
+        const orderIds = LevelModules[n]?.order?.() ||
           [...roster.values()].filter(i => !i.disconnectedAt)
             .sort((a, b) => (a.joinOrder - b.joinOrder) || String(a.id).localeCompare(String(b.id)))
             .map(i => i.id);
-        const base = { 1: null, 2: 70, 3: 36, 4: 70, 5: 36, 6: 90, 7: 70, 8: 90, 9: 120, 10: 80, 11: 240 }[n] ?? 70;
-        const maxStep = { 3: 24, 5: 40 }[n] ?? 45;
-        const fitW = { 3: 92, 4: 180, 5: 110 }[n] ?? 225;
-        const step = Math.min(maxStep, fitW / Math.max(1, orderIds.length - 1));
-        const spawnY = { 6: 400, 7: 400, 8: 400, 9: 400, 10: 390, 11: 390 }[n] ?? 413;
+        const spawn = LevelModules[n]?.spawn || {};
+        const base = spawn.base ?? 70;
+        const step = Math.min(spawn.maxStep ?? 45, (spawn.fitW ?? 225) / Math.max(1, orderIds.length - 1));
+        const spawnY = spawn.y ?? 413;
         orderIds.forEach((id, i) => {
           const body = playerById(id);
           if (!body) return;
-          body.x = n === 1 ? trustSlotX(levelState.platforms[0], i, orderIds.length) : base + i * step;
+          body.x = spawn.slot ? trustSlotX(levelState.platforms[0], i, orderIds.length) : base + i * step;
           body.y = spawnY; body.vx = 0; body.vy = 0;
           body.safeX = body.x; body.safeY = spawnY;
           body.crouch = false; body.transform = 'none'; body.ready = false;
           body._stateAt = 0; body._stateLvl = n; body._stateSeed = levelSeed;
         });
-        if (n === 1) resetTrustRespawns();
+        LevelModules[n]?.afterSpawn?.();
       }
       recordEnter(n);
       if (isHost()) publishDir();
-      if (!fromRemote) publishRoom({ type: 'level', lvl: n, seed, rev, ...(n === 1 && levelState.trust ? { trustOrder: levelState.trust.order } : {}), ...([2,3,4,5].includes(n) && levelState.party ? { partyOrder: levelState.party.order } : {}) }, 1);
-      if (n === 1) publishTrustState();
-      if ([2,3,4,5].includes(n)) publishPartyState();
+      if (!fromRemote) publishRoom({ type: 'level', lvl: n, seed, rev, ...(LevelModules[n]?.orderField?.() || {}) }, 1);
+      LevelModules[n]?.onEnter?.();
       updateHUD();
     }
 
@@ -1584,8 +1723,9 @@
       transform: pl.transform,
       signal: pl.emote ? SIGNAL_NAMES[pl.emote.kind] : null
     });
-    function aiMechanismState() {
-      if (currentLevel === 1 && levelState.trust) {
+    function mechanismLevel1() {
+      if (!levelState.trust) return null;
+
         const tr = levelState.trust;
         const plat = (i) => { const b = levelState.platforms[i]; return b ? { idx: i, x: r1(b.x), y: r1(b.y), w: r1(b.w), h: r1(b.h), centerX: r1(b.x + b.w / 2) } : null; };
         return { type: 'trust', phase: tr.phase, round: tr.round, crossings: tr.crossings,
@@ -1593,14 +1733,18 @@
           iAmSeer: tr.seerId === myId, safe: Boolean(tr.safe),
           safeTimer: tr.safe ? r1(Math.max(0, (tr.safeEndsAt - performance.now()) / 1000)) : 0,
           order: [...tr.order], gatheredPlatform: plat(tr.gatheredIdx), targetPlatform: plat(tr.targetIdx) };
-      }
-      if (currentLevel === 2 && levelState.party) {
+    }
+    function mechanismLevel2() {
+      if (!levelState.party) return null;
+
         const pa = levelState.party;
         return { type: 'drum', phase: pa.phase, phaseTimer: r1(pa.phaseTimer || 0),
           speed: r1(pa.speed || 1), immune: [...(pa.immune || [])],
           iAmImmune: (pa.immune || []).includes(myId), order: [...pa.order] };
-      }
-      if (currentLevel === 3 && levelState.party) {
+    }
+    function mechanismLevel3() {
+      if (!levelState.party) return null;
+
         const pa = levelState.party;
         const iAmSelected = pa.selectedId === myId;
         return { type: 'memory', phase: pa.phase, phaseTimer: r1(pa.phaseTimer || 0),
@@ -1612,8 +1756,10 @@
             solid: iAmSelected ? Boolean(b.solid) : null })),
           start: { x: 20, y: 455, w: 175, h: 24, centerX: 107.5 },
           end: { x: 630, y: 455, w: 340, h: 24, centerX: 800 } };
-      }
-      if (currentLevel === 4 && levelState.party) {
+    }
+    function mechanismLevel4() {
+      if (!levelState.party) return null;
+
         const pa = levelState.party;
         return { type: 'trampoline', trampId: pa.trampId, iAmTrampoline: pa.trampId === myId,
           posts: { left: 198, right: 282, centerX: 240 },
@@ -1622,8 +1768,10 @@
           basket: pa.basket ? { x: r1(pa.basket.x), y: r1(pa.basket.y), w: pa.basket.w, h: pa.basket.h,
             centerX: r1(pa.basket.x + pa.basket.w / 2), phase: pa.basketPhase, aboardId: pa.aboardId } : null,
           rescued: Boolean(pa.rescued), order: [...pa.order] };
-      }
-      if (currentLevel === 5 && levelState.party) {
+    }
+    function mechanismLevel5() {
+      if (!levelState.party) return null;
+
         const pa = levelState.party;
         const entries = partyActiveEntries();
         return { type: 'rope', order: [...pa.order], restLen: pa.restLen || 40,
@@ -1633,8 +1781,9 @@
             return { from: e.id, to: entries[i + 1].id,
               dist: r1(Math.hypot((q.x + q.w / 2) - (e.p.x + e.p.w / 2), (q.y + q.h / 2) - (e.p.y + e.p.h / 2))) };
           }) };
-      }
-      return null;
+    }
+    function aiMechanismState() {
+      return LevelModules[currentLevel]?.mechanism?.() ?? null;
     }
     function aiState() {
       const teammates = [];
@@ -1707,6 +1856,20 @@
       ' — AI agents: use window.JellyAI.state()/act() in-page, or MQTT wss://broker.emqx.io:8084/mqtt, room topic jelly-party-v1/room/<roomId> (ask the host for the room link/password). Fair-play physics: max run 260px/s, jump vy -510, gravity 1250, no flying/hovering/teleporting. Colors lock after match start; host may kick.';
     window.JellyAI = { state: aiState, act: aiActLimited, invite: aiInvite };
 
+    function onSignalLevel1(p, kind, fromRemote, pid) {
+      if (!levelState.trust) return;
+      const actorId = pid || (p.isMe ? myId : (p === aiBuddy ? 'ai' : null));
+      if (actorId === myId && !fromRemote && !isHost()) {
+        publishRoom({ type: 'trust_input', kind, lvl: currentLevel, seed: levelSeed, rev }, 1);
+      } else if (actorId && isHost()) {
+        handleTrustSignal(actorId, kind);
+      }
+    }
+    function onLocalSignalLevel11(kind) {
+      if (!levelState.boss) return;
+      const rpsMap = { 1: 'rock', 2: 'paper', 3: 'scissors' };
+      sendBossAction('rps', rpsMap[kind]);
+    }
     function triggerEmote(p, kind, emph = false, fromRemote = false, pid = null) {
       ensureAudio();
       const now = performance.now();
@@ -1718,21 +1881,11 @@
       lastSignal = { from: pid || (p.isMe ? myId : (p === aiBuddy ? 'ai' : null)), kind: SIGNAL_NAMES[kind], emph: Boolean(emph), at: Date.now() };
       p.emote = { kind, emph: Boolean(emph), timer: 1.7 }; // bubble display only; trust safe window is separate (8s)
       if (kind === 1) Sound.emote1(); else if (kind === 2) Sound.emote2(); else Sound.emote3();
-      if (currentLevel === 1 && levelState.trust) {
-        const actorId = pid || (p.isMe ? myId : (p === aiBuddy ? 'ai' : null));
-        if (actorId === myId && !fromRemote && !isHost()) {
-          publishRoom({ type: 'trust_input', kind, lvl: currentLevel, seed: levelSeed, rev }, 1);
-        } else if (actorId && isHost()) {
-          handleTrustSignal(actorId, kind);
-        }
-      }
+      LevelModules[currentLevel]?.onSignal?.(p, kind, fromRemote, pid);
       if (p.isMe && !fromRemote) {
         publishRoom({ type: 'emote', kind, emph });
         tryInteractValve();
-        if (currentLevel === 11 && levelState.boss) {
-          const rpsMap = { 1: 'rock', 2: 'paper', 3: 'scissors' };
-          sendBossAction('rps', rpsMap[kind]);
-        }
+        LevelModules[currentLevel]?.onLocalSignal?.(kind);
       }
     }
 
@@ -1746,7 +1899,7 @@
       if (k === 's' || k === 'arrowdown') { keys.down = true; tryInteractValve(); }
       if (k === ' ' || k === 'w' || k === 'arrowup') {
         keys.jump = true;
-        if (currentLevel === 11) sendBossAction('block_or_bounce');
+        LevelModules[currentLevel]?.onJumpKey?.();
       }
       if (k === 'g') me.glue = !me.glue;
       if (k === '1') triggerEmote(me, 1);
@@ -1782,7 +1935,7 @@
       const dx = e.clientX - f.x, dy = e.clientY - f.y;
       if (!f.jumped && dy < -28) {
         f.jumped = true; f.y = e.clientY; keys.jump = true;
-        if (currentLevel === 11) sendBossAction('block_or_bounce');
+        LevelModules[currentLevel]?.onJumpKey?.();
         setTimeout(() => { keys.jump = false; }, 150);
       } else if (f.jumped && dy > 12) { f.jumped = false; f.y = e.clientY; }
       if (e.pointerId !== moveId) return;
@@ -1942,13 +2095,13 @@
         Sound.fail();
       }
     }
-    function updatePartyAI(dt) {
-      const party = levelState.party;
-      if (aiBuddy.bubbleTimer > 0) { aiBuddy.bubbleTimer -= dt; return; }
-      if (currentLevel === 2) {
+    function aiLevel2(dt, party) {
+
         const immune = (party.immune || []).includes('ai');
         moveAI(dt, 880, levelState.platforms, { stop: immune || party.phase === 'stop', speed: 185 });
-      } else if (currentLevel === 3) {
+    }
+    function aiLevel3(dt, party) {
+
         const solids = memorySolidsFor('ai');
         if (party.phase === 'count') { moveAI(dt, 69, solids, { stop: true }); return; }
         if (party.phase === 'done') { moveAI(dt, 915, solids); return; }
@@ -1964,7 +2117,9 @@
           const leader = playerById(party.selectedId) || me;
           moveAI(dt, Math.min(leader.x - 44, 845), solids, { speed: 260 });
         }
-      } else if (currentLevel === 4) {
+    }
+    function aiLevel4(dt, party) {
+
         const solids = [...levelState.platforms, party.basket];
         if (!party.trampId) {
           // AI volunteers in solo: walk between the posts and crouch into the cloth.
@@ -2008,18 +2163,23 @@
         } else {
           moveAI(dt, 781, solids, { stop: Math.abs(aiBuddy.x - 781) < 10 });
         }
-      } else if (currentLevel === 5) {
+    }
+    function aiLevel5(dt, party) {
+
         // Threaded on the rope behind/ahead of the player: head for the door,
         // but wait if the player falls far behind so the rope does not drag.
         const solids = levelState.platforms;
         const gap = Math.abs((me.x + me.w / 2) - (aiBuddy.x + aiBuddy.w / 2));
         const wait = gap > 150 && aiBuddy.x > me.x;
         moveAI(dt, 912, solids, { speed: 200, stop: wait });
-      }
     }
-    function updateAI(dt) {
-      if (aiBuddy.emote && (aiBuddy.emote.timer -= dt) <= 0) aiBuddy.emote = null;
-      if (currentLevel === 1 && levelState.trust && levelState.trust.order.includes('ai') && aiActive()) {
+    function updatePartyAI(dt) {
+      const party = levelState.party;
+      if (aiBuddy.bubbleTimer > 0) { aiBuddy.bubbleTimer -= dt; return; }
+      LevelModules[currentLevel]?.aiParty?.(dt, party);
+    }
+    function aiLevel1(dt) {
+      if (!levelState.trust || !levelState.trust.order.includes('ai') || !aiActive()) return false;
         const trust = levelState.trust;
         if (aiBuddy.bubbleTimer > 0) { aiBuddy.bubbleTimer -= dt; return; }
         const gathered = levelState.platforms[trust.gatheredIdx];
@@ -2081,9 +2241,9 @@
           stats.deaths.ai = (stats.deaths.ai || 0) + 1;
           Sound.fail();
         }
-        return;
-      }
-      if ([2,3,4,5].includes(currentLevel) && levelState.party && aiActive()) { updatePartyAI(dt); return; }
+        return true;
+    }
+    function aiLevel0(dt) {
       if (currentLevel !== 0 || !aiActive()) return;
       const board = levelState.platforms.find(p => p.isReadyBoard);
       if (!board) return;
@@ -2097,21 +2257,79 @@
         aiBuddy.y = 465 - aiBuddy.h; aiBuddy.vy = 0; aiBuddy.onGround = true; aiBuddy.ready = false;
       }
     }
-
-    function currentSolidsForMe() {
-      let solids = [...(levelState.platforms || [])];
-      if (currentLevel === 3 && levelState.party) solids = memorySolidsFor(myId);
-      if (currentLevel === 4 && levelState.party) solids = [...levelState.platforms, levelState.party.basket];
-      if (currentLevel === 1 && levelState.trust) {
-        const trust = levelState.trust;
-        solids = [levelState.platforms[trust.gatheredIdx]];
-        if (trust.phase === 'done' || trust.seerId === myId || trust.safe || trust.meLatchedTargetIdx === trust.targetIdx) {
-          solids.push(levelState.platforms[trust.targetIdx]);
-        }
+    function updateAI(dt) {
+      if (aiBuddy.emote && (aiBuddy.emote.timer -= dt) <= 0) aiBuddy.emote = null;
+      LevelModules[currentLevel]?.ai?.(dt);
+    }
+    function solidsLevel1() {
+      if (!levelState.trust) return [...(levelState.platforms || [])];
+      const trust = levelState.trust;
+      const solids = [levelState.platforms[trust.gatheredIdx]];
+      if (trust.phase === 'done' || trust.seerId === myId || trust.safe || trust.meLatchedTargetIdx === trust.targetIdx) {
+        solids.push(levelState.platforms[trust.targetIdx]);
       }
       return solids;
     }
+    function solidsLevel3() {
+      return levelState.party ? memorySolidsFor(myId) : [...(levelState.platforms || [])];
+    }
+    function solidsLevel4() {
+      return levelState.party ? [...levelState.platforms, levelState.party.basket] : [...(levelState.platforms || [])];
+    }
+    function currentSolidsForMe() {
+      return LevelModules[currentLevel]?.solids?.() ?? [...(levelState.platforms || [])];
+    }
 
+    function beforeSolidsLevel2(p) {
+      // Gate in level 2 opens if crouched/flat
+      if (levelState.gate && p.crouch && Math.abs(p.x - levelState.gate.x) < 90) levelState.gate.open = true;
+    }
+    function beforeSolidsLevel4(p) {
+      if (levelState.morphGate && Math.abs(p.x - levelState.morphGate.x) < 40) p.transform = 'tall';
+    }
+    function beforeSolidsLevel8(p) {
+      if (levelState.mold && Math.abs(p.x - levelState.mold.x) < 45) p.transform = 'hex';
+    }
+    function beforeSolidsLevel10(p) {
+      if (levelState.honeyGate && Math.abs(p.x - levelState.honeyGate.x) < 45) p.transform = 'glue';
+    }
+    function onLandLevel1(p, s) {
+      if (levelState.trust && s.trustIdx === levelState.trust.targetIdx &&
+          levelState.trust.safe && levelState.trust.seerId !== myId) {
+        levelState.trust.meLatchedTargetIdx = levelState.trust.targetIdx;
+      }
+    }
+    function afterSolidsLevel4(p, dt, inJump) {
+      if (!levelState.party) return;
+        const party = levelState.party;
+        if (party.trampId === myId && !party.aboardId && party.basketPhase !== 'waitTramp' && !party.rescued && !party.trampExitPending) {
+          if (inJump) {
+            // Press up: stop being the trampoline, pop back to normal and jump out.
+            party.trampExitPending = true;
+            p.transform = 'none'; p.crouch = false; p.squashX = 0.85; p.squashY = 1.2;
+            p.vy = -510; p.onGround = false; Sound.jump();
+            if (isHost()) {
+              party.trampId = null; party.trampCooldownId = myId;
+              party.trampCooldownUntil = performance.now() + 1200; party.trampExitPending = false;
+              publishPartyState();
+            } else publishRoom({ type: 'party_input', action: 'trampExit' }, 1);
+          } else {
+            // I am the trampoline cloth stretched between the posts.
+            p.x = 221; p.y = 413; p.vx = 0; p.vy = 0; p.onGround = true; p.transform = 'stretch'; p.crouch = true;
+          }
+        } else if (party.trampId === myId && p.transform === 'stretch') {
+          // Left the cloth (basket/rescued): back to normal size at once.
+          p.transform = 'none'; p.crouch = false; p.squashX = 1; p.squashY = 1;
+        } else if (party.trampId && party.trampId !== myId && !party.rescued &&
+                   p.x + p.w / 2 > 200 && p.x + p.w / 2 < 290 && p.vy > 80 &&
+                   p.y + p.h >= 428 && p.y + p.h <= 458) {
+          // Land on the cloth: bounce across the cliff, launch speed preserved.
+          p.vx = 465; p.vy = -630; p.bounceTimer = 1.2; p.onGround = false;
+          party.trampAnimAt = performance.now(); // cloth deformation animation
+          p.squashX = 0.8; p.squashY = 1.25; Sound.jump();
+        }
+        if (p.x > 650) { p.safeX = 700; p.safeY = 413; }
+    }
     function updatePlayer(p, dt) {
       if (p.emote && (p.emote.timer -= dt) <= 0) p.emote = null;
       p.blinkTimer -= dt; if (p.blinkTimer < -0.15) p.blinkTimer = 2 + Math.random() * 2;
@@ -2160,13 +2378,7 @@
       if (p.x < 10) p.x = 10;
       if (p.x + p.w > VW - 10) p.x = VW - 10 - p.w;
 
-      // Morph gates
-      if (currentLevel === 4 && levelState.morphGate && Math.abs(p.x - levelState.morphGate.x) < 40) p.transform = 'tall';
-      if (currentLevel === 8 && levelState.mold && Math.abs(p.x - levelState.mold.x) < 45) p.transform = 'hex';
-      if (currentLevel === 10 && levelState.honeyGate && Math.abs(p.x - levelState.honeyGate.x) < 45) p.transform = 'glue';
-
-      // Gate in level 2 opens if crouched/flat
-      if (currentLevel === 2 && levelState.gate && p.crouch && Math.abs(p.x - levelState.gate.x) < 90) levelState.gate.open = true;
+      LevelModules[currentLevel]?.beforeSolids?.(p, inDown);
 
       const solids = currentSolidsForMe(); // future trust platforms are not solid yet: no skipping
       p.onGround = false;
@@ -2174,42 +2386,10 @@
         if (s.isReadyBoard && inDown) continue; // S drops through floating F2 board
         if (p.x + p.w > s.x && p.x < s.x + s.w && p.vy >= 0 && p.y + p.h >= s.y && p.y + p.h - p.vy * dt <= s.y + 34) {
           p.y = s.y - p.h; p.vy = 0; p.onGround = true;
-          if (currentLevel === 1 && levelState.trust && s.trustIdx === levelState.trust.targetIdx &&
-              levelState.trust.safe && levelState.trust.seerId !== myId) {
-            levelState.trust.meLatchedTargetIdx = levelState.trust.targetIdx;
-          }
+          LevelModules[currentLevel]?.onLand?.(p, s);
         }
       }
-      if (currentLevel === 4 && levelState.party) {
-        const party = levelState.party;
-        if (party.trampId === myId && !party.aboardId && party.basketPhase !== 'waitTramp' && !party.rescued && !party.trampExitPending) {
-          if (inJump) {
-            // Press up: stop being the trampoline, pop back to normal and jump out.
-            party.trampExitPending = true;
-            p.transform = 'none'; p.crouch = false; p.squashX = 0.85; p.squashY = 1.2;
-            p.vy = -510; p.onGround = false; Sound.jump();
-            if (isHost()) {
-              party.trampId = null; party.trampCooldownId = myId;
-              party.trampCooldownUntil = performance.now() + 1200; party.trampExitPending = false;
-              publishPartyState();
-            } else publishRoom({ type: 'party_input', action: 'trampExit' }, 1);
-          } else {
-            // I am the trampoline cloth stretched between the posts.
-            p.x = 221; p.y = 413; p.vx = 0; p.vy = 0; p.onGround = true; p.transform = 'stretch'; p.crouch = true;
-          }
-        } else if (party.trampId === myId && p.transform === 'stretch') {
-          // Left the cloth (basket/rescued): back to normal size at once.
-          p.transform = 'none'; p.crouch = false; p.squashX = 1; p.squashY = 1;
-        } else if (party.trampId && party.trampId !== myId && !party.rescued &&
-                   p.x + p.w / 2 > 200 && p.x + p.w / 2 < 290 && p.vy > 80 &&
-                   p.y + p.h >= 428 && p.y + p.h <= 458) {
-          // Land on the cloth: bounce across the cliff, launch speed preserved.
-          p.vx = 465; p.vy = -630; p.bounceTimer = 1.2; p.onGround = false;
-          party.trampAnimAt = performance.now(); // cloth deformation animation
-          p.squashX = 0.8; p.squashY = 1.25; Sound.jump();
-        }
-        if (p.x > 650) { p.safeX = 700; p.safeY = 413; }
-      }
+      LevelModules[currentLevel]?.afterSolids?.(p, dt, inJump);
       if (p.y > VH + 40) {
         p.bubbleTimer = 0.8; p.x = p.safeX; p.y = p.safeY; p.vy = 0;
         stats.deaths[myId] = (stats.deaths[myId] || 0) + 1;
@@ -2229,6 +2409,50 @@
       Sound.doorOpen();
     }
 
+    function updateLevel0(dt) {
+
+          const board = levelState.platforms.find(p => p.isReadyBoard);
+          const allPlayers = [me, ...[...peers.entries()].filter(([pid]) => roster.has(pid) && !roster.get(pid).disconnectedAt).map(([, p]) => p), ...(aiActive() ? [aiBuddy] : [])];
+          const allOnBoard = allPlayers.length >= 2 && allPlayers.every(p => p.y + p.h <= board.y + 6 && p.x + p.w > board.x && p.x < board.x + board.w);
+          if (allOnBoard) {
+            lobbyCountdown = Math.min(3.0, lobbyCountdown + dt);
+            if (lobbyCountdown >= 3.0 && isHost()) loadLevel(1);
+          } else lobbyCountdown = 0;
+    }
+    function updateLevel6(dt) {
+
+          const el = levelState.elevator;
+          if (el && Math.abs(me.x - (el.x + 50)) < 70) { el.rising = true; el.y += (el.targetY - el.y) * Math.min(1, dt * 3); if (Math.abs(el.y - el.targetY) < 12) { el.done = true; levelState.door.open = true; } }
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+    }
+    function updateLevel7(dt) {
+
+          levelState.lightTimer = (levelState.lightTimer + dt) % levelState.lightCycle;
+          levelState.isRedLight = levelState.lightTimer > 2.1;
+          if (levelState.isRedLight && Math.abs(me.vx) > 45) { me.x = me.safeX; me.y = me.safeY; stats.deaths[myId] = (stats.deaths[myId] || 0) + 1; Sound.fail(); }
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+    }
+    function updateLevel8(dt) {
+
+          levelState.timer = Math.max(0, levelState.timer - dt);
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+    }
+    function updateLevel9(dt) {
+
+          levelState.beatTimer += dt;
+          const win = (consecutiveFails >= 3 ? 1.25 : 1.0);
+          if (levelState.beatTimer >= levelState.beatPeriod) {
+            levelState.beatTimer = 0;
+            if (keys.jump || win > 1.0) { levelState.progress++; if (levelState.progress >= levelState.goal) levelState.door.open = true; }
+          }
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+    }
+    function updateLevel10(dt) {
+
+          levelState.ropeSwing += dt * 2.4;
+          if (me.x > 640) { levelState.windCannonHit = true; levelState.door.open = true; }
+          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+    }
     let syncTick = 0, dirTick = 0;
     function update(dt) {
       const now = performance.now();
@@ -2273,8 +2497,8 @@
       if (currentRoom) {
         updateAI(dt);
         updatePlayer(me, dt);
-        applyRope(dt);
-        updateBoss(dt);
+        LevelModules[currentLevel]?.afterPlayer?.(dt);
+        LevelModules[currentLevel]?.alwaysUpdate?.(dt);
 
         if (levelClearTimer > 0) {
           levelClearTimer -= dt;
@@ -2288,48 +2512,13 @@
               document.getElementById('victory-overlay').classList.remove('hidden');
             }
           }
-        } else if (currentLevel === 0) {
-          const board = levelState.platforms.find(p => p.isReadyBoard);
-          const allPlayers = [me, ...[...peers.entries()].filter(([pid]) => roster.has(pid) && !roster.get(pid).disconnectedAt).map(([, p]) => p), ...(aiActive() ? [aiBuddy] : [])];
-          const allOnBoard = allPlayers.length >= 2 && allPlayers.every(p => p.y + p.h <= board.y + 6 && p.x + p.w > board.x && p.x < board.x + board.w);
-          if (allOnBoard) {
-            lobbyCountdown = Math.min(3.0, lobbyCountdown + dt);
-            if (lobbyCountdown >= 3.0 && isHost()) loadLevel(1);
-          } else lobbyCountdown = 0;
-        } else if (currentLevel === 1 && levelState.trust) {
-          updateTrust(dt);
-        } else if ([2,3,4,5].includes(currentLevel) && levelState.party) {
-          updateParty(dt);
-        } else if (currentLevel === 6) {
-          const el = levelState.elevator;
-          if (el && Math.abs(me.x - (el.x + 50)) < 70) { el.rising = true; el.y += (el.targetY - el.y) * Math.min(1, dt * 3); if (Math.abs(el.y - el.targetY) < 12) { el.done = true; levelState.door.open = true; } }
-          if (hitsDoor(me, levelState.door)) triggerLevelClear();
-        } else if (currentLevel === 7) {
-          levelState.lightTimer = (levelState.lightTimer + dt) % levelState.lightCycle;
-          levelState.isRedLight = levelState.lightTimer > 2.1;
-          if (levelState.isRedLight && Math.abs(me.vx) > 45) { me.x = me.safeX; me.y = me.safeY; stats.deaths[myId] = (stats.deaths[myId] || 0) + 1; Sound.fail(); }
-          if (hitsDoor(me, levelState.door)) triggerLevelClear();
-        } else if (currentLevel === 8) {
-          levelState.timer = Math.max(0, levelState.timer - dt);
-          if (hitsDoor(me, levelState.door)) triggerLevelClear();
-        } else if (currentLevel === 9) {
-          levelState.beatTimer += dt;
-          const win = (consecutiveFails >= 3 ? 1.25 : 1.0);
-          if (levelState.beatTimer >= levelState.beatPeriod) {
-            levelState.beatTimer = 0;
-            if (keys.jump || win > 1.0) { levelState.progress++; if (levelState.progress >= levelState.goal) levelState.door.open = true; }
-          }
-          if (hitsDoor(me, levelState.door)) triggerLevelClear();
-        } else if (currentLevel === 10) {
-          levelState.ropeSwing += dt * 2.4;
-          if (me.x > 640) { levelState.windCannonHit = true; levelState.door.open = true; }
-          if (hitsDoor(me, levelState.door)) triggerLevelClear();
+        } else {
+          LevelModules[currentLevel]?.update?.(dt);
         }
-
         syncTick += dt;
         if (syncTick > 0.06) {
           syncTick = 0;
-          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, onGround: me.onGround, bounce: me.bounceTimer > 0 ? 1 : 0, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(currentLevel === 1 && isHost() ? { trust: trustSnapshot() } : {}), ...([2,3,4,5].includes(currentLevel) && isHost() ? { party: partySnapshot() } : {}) });
+          publishRoom({ type: 'state', x: me.x, y: me.y, vx: me.vx, vy: me.vy, facing: me.facing, crouch: me.crouch, glue: me.glue, transform: me.transform, ready: me.ready, onGround: me.onGround, bounce: me.bounceTimer > 0 ? 1 : 0, colorIdx: me.colorIdx, lvl: currentLevel, seed: levelSeed, rev, ...(LevelModules[currentLevel]?.stateSnapshot?.() || {}) });
         }
         dirTick += dt;
         if (dirTick > 2.5) {
@@ -2405,18 +2594,8 @@
       ctx.restore();
     }
 
-    function render() {
-      ctx.clearRect(0, 0, VW, VH);
-      ctx.fillStyle = '#FFFDF9'; ctx.fillRect(0, 0, VW, VH);
+    function drawLevel0() {
 
-      for (const pl of levelState.platforms || []) {
-        // Cliff faces are empty: draw only the top slab, no colored fill
-        // hanging below it (it read as water filling the chasm).
-        roundRect(pl.x, pl.y, pl.w, Math.min(pl.h, 24), 8);
-        ctx.fillStyle = pl.color; ctx.fill();
-      }
-
-      if (currentLevel === 0) {
         const board = (levelState.platforms || []).find(pl => pl.isReadyBoard);
         if (board) {
           ctx.save();
@@ -2435,7 +2614,10 @@
           ctx.fillText(Math.ceil(3 - lobbyCountdown), VW * 0.5, 150);
         }
         drawDoor(levelState.door);
-      } else if (currentLevel === 1 && levelState.trust) {
+    }
+    function drawLevel1() {
+      if (!levelState.trust) return;
+
         const trust = levelState.trust;
         const target = levelState.platforms[trust.targetIdx];
         if (target && trust.phase !== 'done') {
@@ -2452,7 +2634,10 @@
           }
         }
         drawDoor(levelState.door);
-      } else if (currentLevel === 2 && levelState.party) {
+    }
+    function drawLevel2() {
+      if (!levelState.party) return;
+
         const party = levelState.party;
         // Big fixed drum on the back wall; sticks beat while phase==='go'.
         const beat = party.phase === 'go' ? Math.abs(Math.sin((party.beatTimer || 0) / (0.42 / (party.speed || 1)) * Math.PI)) : 0;
@@ -2480,7 +2665,10 @@
         ctx.fillText(t().drumHint, 500, 362);
         ctx.restore();
         drawDoor(levelState.door);
-      } else if (currentLevel === 3 && levelState.party) {
+    }
+    function drawLevel3() {
+      if (!levelState.party) return;
+
         const party = levelState.party;
         const boards = memoryBoards();
         const iSee = party.selectedId === myId;
@@ -2519,7 +2707,10 @@
         ctx.fillText(`${t().memory} ${Math.min(party.segment + 1, party.segments)}/${party.segments}`, 500, 105);
         ctx.restore();
         drawDoor(levelState.door);
-      } else if (currentLevel === 4 && levelState.party) {
+    }
+    function drawLevel4() {
+      if (!levelState.party) return;
+
         const party = levelState.party;
         const basket = party.basket;
         ctx.save();
@@ -2559,32 +2750,48 @@
         ctx.fillText(`${t().sling} · ${hint}`, 500, 120);
         ctx.restore();
         drawDoor(levelState.door);
-      } else if (currentLevel === 5 && levelState.party) {
+    }
+    function drawLevel5() {
+      if (!levelState.party) return;
+
         ctx.save();
         ctx.font = '700 20px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#3F3A34';
         ctx.fillText(`${t().rope} · ${t().ropeHint}`, 500, 120);
         ctx.restore();
         drawDoor(levelState.door);
-      } else if (currentLevel === 6) {
+    }
+    function drawLevel6() {
+
         const el = levelState.elevator;
         ctx.fillStyle = el.done ? '#4ADE80' : '#FDE68A'; ctx.fillRect(el.x, el.y, el.w, el.h);
         drawDoor(levelState.door);
-      } else if (currentLevel === 7) {
+    }
+    function drawLevel7() {
+
         ctx.beginPath(); ctx.arc(500, 100, 26, 0, Math.PI * 2);
         ctx.fillStyle = levelState.isRedLight ? '#EF4444' : '#4ADE80'; ctx.fill();
         drawDoor(levelState.door);
-      } else if (currentLevel === 8) {
+    }
+    function drawLevel8() {
+
         ctx.fillStyle = '#E7E1D6'; ctx.fillRect(levelState.wallX - 5, 160, 10, 300);
         drawDoor(levelState.door);
-      } else if (currentLevel === 9) {
+    }
+    function drawLevel9() {
+
         const pulse = 0.5 + 0.5 * Math.sin((levelState.beatTimer / levelState.beatPeriod) * Math.PI * 2);
         ctx.beginPath(); ctx.arc(500, 110, 22 + pulse * 18, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,138,122,0.55)'; ctx.fill();
         drawDoor(levelState.door);
-      } else if (currentLevel === 10) {
+    }
+    function drawLevel10() {
+
         ctx.fillStyle = 'rgba(251,146,60,0.35)'; ctx.fillRect(levelState.honeyGate.x, levelState.honeyGate.y, levelState.honeyGate.w, levelState.honeyGate.h);
         drawDoor(levelState.door);
-      } else if (currentLevel === 11 && levelState.boss) {
+    }
+    function drawLevel11() {
+      if (!levelState.boss) return;
+
         const b = levelState.boss;
         // Monster body
         roundRect(b.x - 65, b.y - 20, 130, 140, 28);
@@ -2598,9 +2805,9 @@
           ctx.beginPath(); ctx.arc(bub.x, bub.y, 16, 0, Math.PI * 2);
           ctx.fillStyle = bub.reflected ? '#4ADE80' : '#6EC5FF'; ctx.fill();
         }
-      }
-
-      if (currentLevel === 5 && levelState.party) {
+    }
+    function drawLevel5Rope() {
+      if (!levelState.party) return;
         const entries = partyActiveEntries();
         ctx.save();
         ctx.strokeStyle = '#92400E'; ctx.lineWidth = 4; ctx.lineCap = 'round';
@@ -2617,17 +2824,9 @@
         });
         ctx.stroke();
         ctx.restore();
-      }
-
-      // Players
-      if (aiActive() && currentLevel >= 0 && currentLevel <= 5) drawPlayer(aiBuddy);
-      for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawPlayer(p);
-      drawPlayer(me);
-
-      // Fog: Level 1 seer sees clearly; blind players see only their head/vicinity,
-      // the gathered/target boards, and every player's emote bubble through the
-      // fog — nothing else in the fog is visible. Other levels keep prior fog.
-      if (currentLevel === 1 && levelState.trust) {
+    }
+    function drawLevel1Overlay() {
+      if (!levelState.trust) return false;
         const trust = levelState.trust;
         if (trust.phase !== 'done' && trust.seerId !== myId) {
           const fogGrad = ctx.createRadialGradient(me.x + me.w * 0.5, me.y + 10, 38, me.x + me.w * 0.5, me.y + 10, 118);
@@ -2682,7 +2881,30 @@
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#3F3A34';
         ctx.fillText(label, VW / 2, 44);
         ctx.restore();
-      } else if (inMatch && currentLevel !== 11 && ![2,3,4,5].includes(currentLevel)) {
+      return true;
+    }
+    function render() {
+      ctx.clearRect(0, 0, VW, VH);
+      ctx.fillStyle = '#FFFDF9'; ctx.fillRect(0, 0, VW, VH);
+
+      for (const pl of levelState.platforms || []) {
+        // Cliff faces are empty: draw only the top slab, no colored fill
+        // hanging below it (it read as water filling the chasm).
+        roundRect(pl.x, pl.y, pl.w, Math.min(pl.h, 24), 8);
+        ctx.fillStyle = pl.color; ctx.fill();
+      }
+
+      LevelModules[currentLevel]?.draw?.();
+      LevelModules[currentLevel]?.drawMid?.();
+      // Players
+      if (aiActive() && LevelModules[currentLevel]?.aiBuddy) drawPlayer(aiBuddy);
+      for (const [pid, p] of peers.entries()) if (roster.has(pid) && !roster.get(pid).disconnectedAt) drawPlayer(p);
+      drawPlayer(me);
+
+      // Fog: Level 1 seer sees clearly; blind players see only their head/vicinity,
+      // the gathered/target boards, and every player's emote bubble through the
+      // fog — nothing else in the fog is visible. Other levels keep prior fog.
+      if (!LevelModules[currentLevel]?.drawOverlay?.() && inMatch && !LevelModules[currentLevel]?.noFog) {
         const fogGrad = ctx.createRadialGradient(me.x + me.w * 0.5, me.y + me.h * 0.5, 110, me.x + me.w * 0.5, me.y + me.h * 0.5, 290);
         fogGrad.addColorStop(0, 'rgba(255,253,249,0)');
         fogGrad.addColorStop(1, 'rgba(255,253,249,0.72)');
