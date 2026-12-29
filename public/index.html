@@ -250,7 +250,7 @@
   </footer>
 
   <script>
-    const VERSION = 'v20261229d';
+    const VERSION = 'v20261229e';
     // ---------- 1. Localization ----------
     const I18N = {
       zh: {
@@ -850,12 +850,19 @@
     }
     function memoryBoards() {
       const party = levelState.party;
-      return (party.pattern || []).map((solid, i) => ({
+      const pattern = party.pattern || [];
+      // Exactly ONE true board, always (Danny 2026-12-29): even if a stale
+      // or corrupted snapshot carries several/none, only the first true
+      // board counts for display and physics.
+      let solidIdx = pattern.findIndex(Boolean);
+      if (pattern.length && solidIdx < 0) solidIdx = 0;
+      return pattern.map((_, i) => {
+        const solid = i === solidIdx;
         // Close, wide boards: even skipping a hollow board is a short hop,
         // so sequential (non-simultaneous) key presses can make every jump.
-        x: 175 + i * 65, y: 455, w: 72, h: 24, solid, memIdx: i,
-        color: solid ? '#C9A87C' : '#EAE3D7'
-      }));
+        return { x: 175 + i * 65, y: 455, w: 72, h: 24, solid, memIdx: i,
+          color: solid ? '#C9A87C' : '#EAE3D7' };
+      });
     }
     const memoryStart = () => ({ x: 20, y: 455, w: 155, h: 24, color: '#EAE3D7' });
     const memoryEnd = () => ({ x: 430, y: 455, w: 540, h: 24, color: '#BBF7D0' });
@@ -1275,9 +1282,13 @@
         const dtS = p._stateAt ? Math.max(0.016, Math.min(1, (now - p._stateAt) / 1000)) : 1;
         const maxStep = 820 * dtS + 24; // fastest legit motion (trampoline/fall) plus jitter tolerance
         const dxs = nx - p.x, dys = ny - p.y, dist = Math.hypot(dxs, dys);
-        if (p._stateAt && dist > maxStep) { p.x += dxs / dist * maxStep; p.y += dys / dist * maxStep; }
+        // A level/seed change respawns everyone (e.g. L5 left board): accept
+        // the jump at once. Clamp-sliding the body back from the previous
+        // level's door let the L5 rope drag local players to the door.
+        const levelTeleport = p._stateLvl !== undefined && (d.lvl !== p._stateLvl || d.seed !== p._stateSeed);
+        if (!levelTeleport && p._stateAt && dist > maxStep) { p.x += dxs / dist * maxStep; p.y += dys / dist * maxStep; }
         else { p.x = nx; p.y = ny; }
-        p._stateAt = now;
+        p._stateAt = now; p._stateLvl = d.lvl; p._stateSeed = d.seed;
         p.vx = clampN(d.vx, -520, 520, 0);
         p.vy = clampN(d.vy, -700, 1000, 0);
         if (d.facing !== undefined) p.facing = d.facing < 0 ? -1 : 1;
@@ -1414,10 +1425,23 @@
         // 5. 连结（绳子）：所有果冻穿在一根线上，一起走跳过障碍；
         // 一人跳会拉线抬高后面的人，中间的人被两边拉住跳不高，必须配合。
         const order = partyOrderIds(trustOrder);
+        // Spawn slots compressed so even 6 jellies fit the left board (w195).
+        const spawnStep = Math.min(44, 114 / Math.max(1, order.length - 1));
+        const spawnX = (i) => 36 + i * spawnStep;
         const myIdx = Math.max(0, order.indexOf(myId));
-        me.x = 36 + myIdx * 44; me.y = 413; me.safeX = me.x; me.safeY = 413;
+        me.x = spawnX(myIdx); me.y = 413; me.safeX = me.x; me.safeY = 413;
         const aiIdx = Math.max(0, order.indexOf('ai'));
-        aiBuddy.x = 36 + aiIdx * 44; aiBuddy.y = 413; aiBuddy.safeX = aiBuddy.x; aiBuddy.safeY = 413;
+        aiBuddy.x = spawnX(aiIdx); aiBuddy.y = 413; aiBuddy.safeX = aiBuddy.x; aiBuddy.safeY = 413;
+        // Everyone starts on the LEFT board, peer bodies included: leaving a
+        // peer body at the previous level's door made the rope haul the
+        // local player over to the door at level start.
+        order.forEach((id, i) => {
+          const peer = peers.get(id);
+          if (!peer) return;
+          peer.x = spawnX(i); peer.y = 413; peer.vx = 0; peer.vy = 0;
+          peer.safeX = peer.x; peer.safeY = 413; peer._stateAt = 0;
+          peer._stateLvl = 5; peer._stateSeed = levelSeed;
+        });
         levelState = {
           platforms: [
             { x: 0, y: 455, w: 195, h: 120, color: '#EAE3D7' },
@@ -2440,7 +2464,7 @@
             ctx.font = '700 20px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.fillStyle = iSee ? (b.solid ? '#FFF7ED' : '#DC2626') : '#6E665B';
             ctx.fillText(iSee ? (b.solid ? '■' : '✕') : '?', b.x + b.w / 2, b.y + b.h / 2 + 1);
-          } else if (party.opened.includes(b.memIdx) || party.phase === 'done') {
+          } else if (b.solid && (party.opened.includes(b.memIdx) || party.phase === 'done')) {
             roundRect(b.x, b.y, b.w, b.h, 8);
             ctx.fillStyle = '#C9A87C'; ctx.fill();
             ctx.lineWidth = 3; ctx.strokeStyle = '#92400E'; ctx.stroke();
