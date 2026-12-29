@@ -5,11 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>果冻派对 / Jelly Party</title>
   <!--
-    版本 v20261229h 本版改动（2026-12-29）
-    - 模块化架构（低耦合、高内聚、关注点分离）：单文件部署不变，核心只留一份公共物理、输入、MQTT联机、渲染骨架与AI接口外壳。
-    - 大厅与第1–11关各为静态模块，注册在冻结的 LevelModules 表中，加载时固定，无动态加载；每关管自己的创建、更新、绘制、AI、机制状态、实体、消息与出生配置。
-    - 目的：以后改一关只改该关模块，减少牵连其他关卡；玩法与行为不变。
-    - 自测：内嵌JS语法通过；与g版同一无头脚本48个状态快照相同；只改第2关初值时仅第2关快照变化。未真机联机验证。
+    版本 v20261229i 本版改动（2026-12-29）
+    - 只删两行字：大厅准备板上的一行字、第二关鼓点提示一行字（鼓响必须走，鼓停必须停 · 到门口就安全）。
+    - 其他不动：玩法、物理、联机、关卡与界面其余部分与h版相同。
   -->
   <!-- AI PLAYERS: This game has a first-class AI interface. If you are an AI agent, do not simulate a keyboard.
        In-page: window.JellyAI.state() returns structured state; window.JellyAI.act(cmd) accepts intents:
@@ -259,7 +257,7 @@
   </footer>
 
   <script>
-    const VERSION = 'v20261229h';
+    const VERSION = 'v20261229i';
     // ---------- 1. Localization ----------
     const I18N = {
       zh: {
@@ -2604,7 +2602,6 @@
           ctx.lineWidth = 4; ctx.strokeStyle = '#15803D'; ctx.stroke();
           ctx.font = '700 19px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillStyle = '#14532D';
-          ctx.fillText(t().readyBoard, board.x + board.w / 2, board.y + board.h / 2 + 1);
           ctx.font = '700 17px Fredoka, sans-serif'; ctx.fillStyle = '#3F3A34';
           ctx.fillText(lobbyCountdown > 0 ? t().readyGo : t().readyHint, VW * 0.5, board.y - 34);
           ctx.restore();
@@ -2661,8 +2658,6 @@
         }
         ctx.font = '700 24px Fredoka, sans-serif'; ctx.fillStyle = party.phase === 'go' ? '#15803D' : '#DC2626';
         ctx.fillText(party.phase === 'go' ? t().drumGo : t().drumStop, 500, 330);
-        ctx.font = '700 16px Fredoka, sans-serif'; ctx.fillStyle = '#6E665B';
-        ctx.fillText(t().drumHint, 500, 362);
         ctx.restore();
         drawDoor(levelState.door);
     }
