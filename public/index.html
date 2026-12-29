@@ -250,7 +250,7 @@
   </footer>
 
   <script>
-    const VERSION = 'v20261229c';
+    const VERSION = 'v20261229d';
     // ---------- 1. Localization ----------
     const I18N = {
       zh: {
@@ -945,7 +945,13 @@
       const active = partyActiveEntries();
       if (!active.length) return;
       const clean = sanitizeTrustOrder(party.order);
-      if (clean.length && clean.join() !== party.order.join()) party.order = clean;
+      // Rejoiners get a new id and are not in the old order: append every
+      // active player missing from it, or e.g. the L5 rope never re-links.
+      for (const info of [...roster.values()].sort((a, b) => a.joinOrder - b.joinOrder)) {
+        if (!info.disconnectedAt && !clean.includes(info.id)) clean.push(info.id);
+      }
+      if (aiActive() && !clean.includes('ai')) clean.push('ai');
+      if (clean.length && clean.join() !== party.order.join()) { party.order = clean.slice(0, 6); publishPartyState(); }
 
       if (currentLevel === 2) {
         // 鼓点时机: go = must move, stop = must freeze (0.45s grace for latency)
@@ -988,7 +994,14 @@
           triggerLevelClear();
         }
       } else if (currentLevel === 3) {
-        // 记忆: countdown (only selected sees solid/hollow), then leader crosses
+        // 记忆: one random leader sees solid/hollow; everyone follows = clear.
+        if (party.phase !== 'done' && !active.some(e => e.id === party.selectedId)) {
+          party.selectedId = active[Math.floor(Math.random() * active.length)].id;
+          party.pattern = memoryPattern(Math.random);
+          party.opened = []; party.endOpen = false;
+          party.phase = 'count'; party.phaseTimer = 4;
+          publishPartyState();
+        }
         if (party.phase === 'count') {
           party.phaseTimer -= dt;
           if (party.phaseTimer <= 0) { party.phase = 'cross'; publishPartyState(); }
@@ -1115,7 +1128,7 @@
     function applyRope(dt) {
       if (currentLevel !== 5 || !levelState.party) return;
       const party = levelState.party;
-      const rest = party.restLen || 58;
+      const rest = party.restLen || 48;
       const entries = partyActiveEntries();
       const local = (id) => id === myId || (id === 'ai' && aiActive());
       for (let i = 0; i + 1 < entries.length; i++) {
@@ -1368,14 +1381,14 @@
           door: { x: 895, y: 383, w: 54, h: 72, open: true }
         };
       } else if (n === 3) {
-        // 3. 记忆：轮流倒数，只有被选中者看四块板实/空，带路踩开后队友跟踩
+        // 3. 记忆：随机一人看四块板实/空带路，队友跟踩过去即过关，不轮流
         const order = partyOrderIds(trustOrder);
         me.x = 45; me.y = 413; me.safeX = 45; me.safeY = 413;
         aiBuddy.x = 69; aiBuddy.y = 413; aiBuddy.safeX = 69; aiBuddy.safeY = 413;
         levelState = {
           platforms: [memoryStart(), memoryEnd()],
-          party: { order, segment: 0, segments: Math.max(1, order.length),
-            selectedId: order[0], pattern: memoryPattern(rand), opened: [], endOpen: false,
+          party: { order, segment: 0, segments: 1,
+            selectedId: order[Math.floor(rand() * order.length)], pattern: memoryPattern(rand), opened: [], endOpen: false,
             phase: 'count', phaseTimer: 4, resetIds: [], resetRev: 0 },
           door: { x: 905, y: 383, w: 54, h: 72, open: false }
         };
@@ -1402,19 +1415,19 @@
         // 一人跳会拉线抬高后面的人，中间的人被两边拉住跳不高，必须配合。
         const order = partyOrderIds(trustOrder);
         const myIdx = Math.max(0, order.indexOf(myId));
-        me.x = 36 + myIdx * 54; me.y = 413; me.safeX = me.x; me.safeY = 413;
+        me.x = 36 + myIdx * 44; me.y = 413; me.safeX = me.x; me.safeY = 413;
         const aiIdx = Math.max(0, order.indexOf('ai'));
-        aiBuddy.x = 36 + aiIdx * 54; aiBuddy.y = 413; aiBuddy.safeX = aiBuddy.x; aiBuddy.safeY = 413;
+        aiBuddy.x = 36 + aiIdx * 44; aiBuddy.y = 413; aiBuddy.safeX = aiBuddy.x; aiBuddy.safeY = 413;
         levelState = {
           platforms: [
-            { x: 0, y: 455, w: 215, h: 120, color: '#EAE3D7' },
-            { x: 275, y: 455, w: 180, h: 120, color: '#EAE3D7' },  // 60px gap
-            { x: 335, y: 420, w: 64, h: 35, color: '#C9A87C' },   // step up
-            { x: 515, y: 442, w: 180, h: 120, color: '#EAE3D7' },  // 60px gap, raised
-            { x: 585, y: 388, w: 64, h: 54, color: '#C9A87C' },   // high step: jump together or rope holds you
-            { x: 750, y: 455, w: 250, h: 120, color: '#BBF7D0' }   // 55px gap down
+            { x: 0, y: 455, w: 195, h: 120, color: '#EAE3D7' },
+            { x: 275, y: 455, w: 180, h: 120, color: '#EAE3D7' },  // 80px gap
+            { x: 335, y: 408, w: 64, h: 47, color: '#C9A87C' },   // step up 47
+            { x: 535, y: 442, w: 160, h: 120, color: '#EAE3D7' },  // 80px gap, raised
+            { x: 600, y: 372, w: 64, h: 70, color: '#C9A87C' },   // high step 70: jump together or rope holds you
+            { x: 765, y: 455, w: 235, h: 120, color: '#BBF7D0' }   // 70px gap down
           ],
-          party: { order, restLen: 58, checkpoints: [36, 290, 530, 765], resetIds: [], resetRev: 0 },
+          party: { order, restLen: 48, checkpoints: [36, 290, 550, 780], resetIds: [], resetRev: 0 },
           door: { x: 905, y: 383, w: 54, h: 72, open: true }
         };
       } else if (n === 6) {
@@ -1556,7 +1569,7 @@
       if (currentLevel === 5 && levelState.party) {
         const pa = levelState.party;
         const entries = partyActiveEntries();
-        return { type: 'rope', order: [...pa.order], restLen: pa.restLen || 62,
+        return { type: 'rope', order: [...pa.order], restLen: pa.restLen || 48,
           checkpoints: [...(pa.checkpoints || [])],
           links: entries.slice(0, -1).map((e, i) => {
             const q = entries[i + 1].p;
