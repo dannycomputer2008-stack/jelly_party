@@ -250,7 +250,7 @@
   </footer>
 
   <script>
-    const VERSION = 'v20261229e';
+    const VERSION = 'v20261229f';
     // ---------- 1. Localization ----------
     const I18N = {
       zh: {
@@ -721,8 +721,8 @@
       }
       if (Array.isArray(snap.order) && snap.order.length >= 2) { const clean = sanitizeTrustOrder(snap.order); if (clean.length >= 2) trust.order = clean; }
       trust.round = snap.round ?? trust.round;
-      trust.gatheredIdx = snap.gatheredIdx ?? trust.gatheredIdx;
-      trust.targetIdx = snap.targetIdx ?? trust.targetIdx;
+      trust.gatheredIdx = Math.max(0, Math.min(trust.crossings, snap.gatheredIdx ?? trust.gatheredIdx));
+      trust.targetIdx = Math.max(0, Math.min(trust.crossings, snap.targetIdx ?? trust.targetIdx));
       // Host snapshot is authoritative for the seer; never keep a seer outside
       // the order (that left both ends blind). Derive from round as fallback.
       trust.seerId = trust.order.includes(snap.seerId)
@@ -1135,7 +1135,7 @@
     function applyRope(dt) {
       if (currentLevel !== 5 || !levelState.party) return;
       const party = levelState.party;
-      const rest = party.restLen || 48;
+      const rest = party.restLen || 40;
       const entries = partyActiveEntries();
       const local = (id) => id === myId || (id === 'ai' && aiActive());
       for (let i = 0; i + 1 < entries.length; i++) {
@@ -1172,7 +1172,7 @@
         if (!local(e.id) || !e.p.onGround) continue;
         const cx = e.p.x + e.p.w / 2;
         for (const cp of party.checkpoints || []) {
-          if (cx > cp + 30 && e.p.safeX < cp) { e.p.safeX = cp; e.p.safeY = (cp >= 515 && cp < 745) ? 400 : 413; }
+          if (cx > cp + 30 && e.p.safeX < cp) { e.p.safeX = cp; e.p.safeY = (cp >= 515 && cp < 765) ? 400 : 413; }
         }
       }
     }
@@ -1275,7 +1275,14 @@
         return;
       }
       if (d.type === 'state') {
-        if (d.lvl !== undefined && (d.lvl !== currentLevel || d.seed !== levelSeed) && !isHost() && senderIsHost(d)) syncLevelFromHost(d);
+        if (d.lvl !== undefined && (d.lvl !== currentLevel || d.seed !== levelSeed)) {
+          // Stale packet from the previous level/seed (or a restart we have
+          // not loaded yet): never apply its position. Accepting it put peer
+          // bodies back at the old door and the L5 rope hauled everyone to
+          // the middle; on restart it kept peers at their pre-restart spot.
+          if (!isHost() && senderIsHost(d)) syncLevelFromHost(d);
+          return;
+        }
         // Position applies, but clamped to human physics: no flying, hovering or teleporting via MQTT/interface.
         const clampN = (v, lo, hi, fb) => Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : fb;
         const nx = clampN(d.x, 10, VW - 10 - p.w, p.x), ny = clampN(d.y, -80, VH, p.y);
@@ -1426,7 +1433,7 @@
         // 一人跳会拉线抬高后面的人，中间的人被两边拉住跳不高，必须配合。
         const order = partyOrderIds(trustOrder);
         // Spawn slots compressed so even 6 jellies fit the left board (w195).
-        const spawnStep = Math.min(44, 114 / Math.max(1, order.length - 1));
+        const spawnStep = Math.min(40, 110 / Math.max(1, order.length - 1));
         const spawnX = (i) => 36 + i * spawnStep;
         const myIdx = Math.max(0, order.indexOf(myId));
         me.x = spawnX(myIdx); me.y = 413; me.safeX = me.x; me.safeY = 413;
@@ -1444,14 +1451,14 @@
         });
         levelState = {
           platforms: [
-            { x: 0, y: 455, w: 195, h: 120, color: '#EAE3D7' },
-            { x: 275, y: 455, w: 180, h: 120, color: '#EAE3D7' },  // 80px gap
-            { x: 335, y: 408, w: 64, h: 47, color: '#C9A87C' },   // step up 47
-            { x: 535, y: 442, w: 160, h: 120, color: '#EAE3D7' },  // 80px gap, raised
-            { x: 600, y: 372, w: 64, h: 70, color: '#C9A87C' },   // high step 70: jump together or rope holds you
-            { x: 765, y: 455, w: 235, h: 120, color: '#BBF7D0' }   // 70px gap down
+            { x: 0, y: 455, w: 185, h: 120, color: '#EAE3D7' },
+            { x: 275, y: 455, w: 170, h: 120, color: '#EAE3D7' },  // 90px gap
+            { x: 335, y: 400, w: 64, h: 55, color: '#C9A87C' },   // step up 55
+            { x: 535, y: 442, w: 160, h: 120, color: '#EAE3D7' },  // 90px gap, raised
+            { x: 600, y: 364, w: 64, h: 78, color: '#C9A87C' },   // high step 78: jump together or rope holds you
+            { x: 775, y: 455, w: 225, h: 120, color: '#BBF7D0' }   // 80px gap down
           ],
-          party: { order, restLen: 48, checkpoints: [36, 290, 550, 780], resetIds: [], resetRev: 0 },
+          party: { order, restLen: 40, checkpoints: [36, 290, 550, 790], resetIds: [], resetRev: 0 },
           door: { x: 905, y: 383, w: 54, h: 72, open: true }
         };
       } else if (n === 6) {
@@ -1515,6 +1522,32 @@
         };
       }
 
+      if (n >= 1) {
+        // Restart / level entry rule (Danny 2026-12-29): EVERY jelly goes
+        // back to the initial left board, peer bodies on this screen too —
+        // not just me/AI. Leaving peers at their old spot made restart look
+        // un-reset and let the L5 rope drag people off the left board.
+        const orderIds = (levelState.trust && levelState.trust.order) ||
+          (levelState.party && levelState.party.order) ||
+          [...roster.values()].filter(i => !i.disconnectedAt)
+            .sort((a, b) => (a.joinOrder - b.joinOrder) || String(a.id).localeCompare(String(b.id)))
+            .map(i => i.id);
+        const base = { 1: null, 2: 70, 3: 36, 4: 70, 5: 36, 6: 90, 7: 70, 8: 90, 9: 120, 10: 80, 11: 240 }[n] ?? 70;
+        const maxStep = { 3: 24, 5: 40 }[n] ?? 45;
+        const fitW = { 3: 92, 4: 180, 5: 110 }[n] ?? 225;
+        const step = Math.min(maxStep, fitW / Math.max(1, orderIds.length - 1));
+        const spawnY = { 6: 400, 7: 400, 8: 400, 9: 400, 10: 390, 11: 390 }[n] ?? 413;
+        orderIds.forEach((id, i) => {
+          const body = playerById(id);
+          if (!body) return;
+          body.x = n === 1 ? trustSlotX(levelState.platforms[0], i, orderIds.length) : base + i * step;
+          body.y = spawnY; body.vx = 0; body.vy = 0;
+          body.safeX = body.x; body.safeY = spawnY;
+          body.crouch = false; body.transform = 'none'; body.ready = false;
+          body._stateAt = 0; body._stateLvl = n; body._stateSeed = levelSeed;
+        });
+        if (n === 1) resetTrustRespawns();
+      }
       recordEnter(n);
       if (isHost()) publishDir();
       if (!fromRemote) publishRoom({ type: 'level', lvl: n, seed, rev, ...(n === 1 && levelState.trust ? { trustOrder: levelState.trust.order } : {}), ...([2,3,4,5].includes(n) && levelState.party ? { partyOrder: levelState.party.order } : {}) }, 1);
@@ -1593,7 +1626,7 @@
       if (currentLevel === 5 && levelState.party) {
         const pa = levelState.party;
         const entries = partyActiveEntries();
-        return { type: 'rope', order: [...pa.order], restLen: pa.restLen || 48,
+        return { type: 'rope', order: [...pa.order], restLen: pa.restLen || 40,
           checkpoints: [...(pa.checkpoints || [])],
           links: entries.slice(0, -1).map((e, i) => {
             const q = entries[i + 1].p;
