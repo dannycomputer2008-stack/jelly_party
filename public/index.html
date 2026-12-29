@@ -250,7 +250,7 @@
   </footer>
 
   <script>
-    const VERSION = 'v20261229b';
+    const VERSION = 'v20261229c';
     // ---------- 1. Localization ----------
     const I18N = {
       zh: {
@@ -698,7 +698,7 @@
         crossings: trust.crossings, round: trust.round,
         gatheredIdx: trust.gatheredIdx, targetIdx: trust.targetIdx,
         seerId: trust.seerId, safe: trust.safe, safeRev: trust.safeRev || 0,
-        safeTimer: trust.safe ? Math.max(0, (trust.safeEndsAt - performance.now()) / 1000) : 0,
+        safeTimer: trust.safe ? Math.max(0, (trust.safeEndsAt - performance.now()) / 1000) : 0, seq: (trust._seq=(trust._seq||0)+1),
         phase: trust.phase, order, doorOpen: Boolean(levelState.door && levelState.door.open)
       };
     }
@@ -709,6 +709,8 @@
     function applyTrustSnapshot(snap) {
       if (currentLevel !== 1 || !levelState.trust || !snap) return;
       const trust = levelState.trust;
+      if (snap.seq !== undefined && trust._appliedSeq !== undefined && snap.seq < trust._appliedSeq) return; // stale packet: log must match host
+      if (snap.seq !== undefined) trust._appliedSeq = snap.seq;
       const beforeGathered = trust.gatheredIdx;
       const beforeTarget = trust.targetIdx;
       if (snap.crossings && snap.crossings !== trust.crossings) {
@@ -814,7 +816,7 @@
       }
       if (trust.phase !== 'done') {
         const target = levelState.platforms[trust.targetIdx];
-        if (active.every(entry => platformStanding(entry.p, target))) {
+        if (active.length >= 2 && active.length === trust.order.length && active.every(entry => platformStanding(entry.p, target))) {
           trust.gatheredIdx = trust.targetIdx;
           trust.safe = false; trust.safeTimer = 0; trust.safeEndsAt = 0; trust.safeRev = (trust.safeRev || 0) + 1;
           trust.meLatchedTargetIdx = -1; trust.aiLatchedTargetIdx = -1;
@@ -876,7 +878,7 @@
       const party = levelState.party;
       if (!party) return null;
       const { stillTime, lastX, beatTimer, trampAnimAt, trampExitPending, trampCooldownUntil, ...rest } = party;
-      return { ...rest, order: sanitizeTrustOrder(party.order),
+      return { ...rest, seq: (party._seq=(party._seq||0)+1), order: sanitizeTrustOrder(party.order),
         doorOpen: Boolean(levelState.door && levelState.door.open) };
     }
     function publishPartyState() {
@@ -888,7 +890,9 @@
       const party = levelState.party;
       const prevBasketX = party.basket ? party.basket.x : null;
       const prevResetRev = party.resetRev || 0;
-      Object.assign(party, snap);
+      if (snap.seq !== undefined && party._appliedSeq !== undefined && snap.seq < party._appliedSeq) return; // stale: basket/mechanism must match host
+      const appliedSeq = snap.seq !== undefined ? snap.seq : party._appliedSeq;
+      Object.assign(party, snap); party._appliedSeq = appliedSeq;
       if (Array.isArray(snap.order) && snap.order.length) {
         const clean = sanitizeTrustOrder(snap.order);
         if (clean.length) party.order = clean;
@@ -993,12 +997,16 @@
           const boards = memoryBoards();
           let changed = false;
           if (leader) {
+            const lc = leader.p.x + leader.p.w / 2, lf = leader.p.y + leader.p.h;
             for (const b of boards) {
-              if (b.solid && platformStanding(leader.p, b) && !party.opened.includes(b.memIdx)) {
+              const overBoard = lc > b.x - 6 && lc < b.x + b.w + 6 && lf >= b.y - 46 && lf <= b.y + 30;
+              if (b.solid && (platformStanding(leader.p, b) || overBoard) && !party.opened.includes(b.memIdx)) {
                 party.opened.push(b.memIdx); changed = true; Sound.click();
               }
             }
-            if (platformStanding(leader.p, memoryEnd()) && !party.endOpen) { party.endOpen = true; changed = true; }
+            // End opens as soon as leader reaches the far side area, even if
+            // their landing frame was missed; followers then really land.
+            if ((platformStanding(leader.p, memoryEnd()) || lc > 400) && !party.endOpen) { party.endOpen = true; changed = true; }
           }
           if (changed) publishPartyState();
           if (party.endOpen && active.every(e => platformStanding(e.p, memoryEnd()))) {
@@ -1107,7 +1115,7 @@
     function applyRope(dt) {
       if (currentLevel !== 5 || !levelState.party) return;
       const party = levelState.party;
-      const rest = party.restLen || 62;
+      const rest = party.restLen || 58;
       const entries = partyActiveEntries();
       const local = (id) => id === myId || (id === 'ai' && aiActive());
       for (let i = 0; i + 1 < entries.length; i++) {
@@ -1399,14 +1407,14 @@
         aiBuddy.x = 36 + aiIdx * 54; aiBuddy.y = 413; aiBuddy.safeX = aiBuddy.x; aiBuddy.safeY = 413;
         levelState = {
           platforms: [
-            { x: 0, y: 455, w: 250, h: 120, color: '#EAE3D7' },
-            { x: 285, y: 455, w: 195, h: 120, color: '#EAE3D7' },
-            { x: 345, y: 427, w: 64, h: 28, color: '#C9A87C' },   // low step
-            { x: 515, y: 442, w: 200, h: 120, color: '#EAE3D7' },
-            { x: 585, y: 402, w: 64, h: 40, color: '#C9A87C' },   // higher step
-            { x: 745, y: 455, w: 255, h: 120, color: '#BBF7D0' }
+            { x: 0, y: 455, w: 215, h: 120, color: '#EAE3D7' },
+            { x: 275, y: 455, w: 180, h: 120, color: '#EAE3D7' },  // 60px gap
+            { x: 335, y: 420, w: 64, h: 35, color: '#C9A87C' },   // step up
+            { x: 515, y: 442, w: 180, h: 120, color: '#EAE3D7' },  // 60px gap, raised
+            { x: 585, y: 388, w: 64, h: 54, color: '#C9A87C' },   // high step: jump together or rope holds you
+            { x: 750, y: 455, w: 250, h: 120, color: '#BBF7D0' }   // 55px gap down
           ],
-          party: { order, restLen: 80, checkpoints: [36, 300, 530, 760], resetIds: [], resetRev: 0 },
+          party: { order, restLen: 58, checkpoints: [36, 290, 530, 765], resetIds: [], resetRev: 0 },
           door: { x: 905, y: 383, w: 54, h: 72, open: true }
         };
       } else if (n === 6) {
@@ -2094,7 +2102,7 @@
       p.onGround = false;
       for (const s of solids) {
         if (s.isReadyBoard && inDown) continue; // S drops through floating F2 board
-        if (p.x + p.w > s.x && p.x < s.x + s.w && p.vy >= 0 && p.y + p.h >= s.y && p.y + p.h - p.vy * dt <= s.y + 18) {
+        if (p.x + p.w > s.x && p.x < s.x + s.w && p.vy >= 0 && p.y + p.h >= s.y && p.y + p.h - p.vy * dt <= s.y + 34) {
           p.y = s.y - p.h; p.vy = 0; p.onGround = true;
           if (currentLevel === 1 && levelState.trust && s.trustIdx === levelState.trust.targetIdx &&
               levelState.trust.safe && levelState.trust.seerId !== myId) {
